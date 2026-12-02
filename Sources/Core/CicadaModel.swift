@@ -1,0 +1,400 @@
+import Foundation
+import Combine
+
+struct CicadaCandidate: Codable, Equatable, Identifiable, Sendable { var id: String; var messages: [String] }
+
+struct CicadaCard: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    var peer: String
+    var contactName: String
+    var incoming: String
+    var candidates: [CicadaCandidate]
+    var selectedID: String
+    var state: String
+    var revision: Int
+    var deadline: TimeInterval?
+    var chosenMessages: [String]
+    var error: String
+    var isActionable: Bool { ["ready", "editing"].contains(state) }
+    var title: String { contactName }
+    var statusLabel: String {
+        switch state {
+        case "ready": return "待选择"
+        case "editing": return "编辑中 · 已暂停倒计时"
+        case "submitting": return "正在发送"
+        case "sent": return "已发送"
+        case "cancelled": return "本条已取消"
+        case "paused": return "已暂停"
+        default: return "需要核对"
+        }
+    }
+    enum CodingKeys: String, CodingKey {
+        case id, peer, incoming, candidates, state, revision, deadline, error
+        case contactName = "contact_name", selectedID = "selected_id", chosenMessages = "chosen_messages"
+    }
+}
+
+struct CicadaFeedback: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    var peer: String
+    var tag: String
+    var rewrite: [String]
+    var scope: String
+    var approved: Bool
+    var createdAt: TimeInterval
+    var revision: Int
+    var tagLabel: String { Self.tagLabels[tag] ?? "语气反馈" }
+    static let tagLabels = ["too_preachy": "太说教", "too_long": "太长", "repetitive": "重复", "not_me": "不像我", "good": "挺像我"]
+    enum CodingKeys: String, CodingKey {
+        case id, peer, tag, rewrite, scope, approved, revision
+        case createdAt = "created_at"
+    }
+}
+
+struct CicadaSnapshot: Codable, Equatable, Sendable {
+    var items: [CicadaCard]
+    var feedback: [CicadaFeedback]
+    var serverTime: TimeInterval
+    var windowSeconds: Int
+    var running: Bool
+    enum CodingKeys: String, CodingKey { case items, feedback, running; case serverTime = "server_time", windowSeconds = "window_seconds" }
+}
+
+struct CicadaDecision: Encodable, Sendable {
+    let id: String
+    let revision: Int
+    let action: String
+    var candidateID: String? = nil
+    var messages: [String]? = nil
+    enum CodingKeys: String, CodingKey { case id, revision, action, messages; case candidateID = "candidate_id" }
+}
+
+struct CicadaFeedbackRequest: Encodable, Sendable {
+    let id: String
+    let revision: Int
+    let tag: String
+    let rewrite: [String]
+    let scope: String
+    let approved: Bool
+}
+
+/// Remote countdowns are display only; only the server commits a real message.
+@MainActor
+final class CicadaModel: ObservableObject {
+    @Published private(set) var cards: [CicadaCard] = []
+    @Published private(set) var feedback: [CicadaFeedback] = []
+    @Published private(set) var isDemo = true
+    @Published private(set) var isLocal = false
+    @Published private(set) var running = false
+    @Published var notice: String?
+    @Published private(set) var isBusy = false
+    @Published private(set) var busyCardIDs: Set<String> = []
+    func isBusy(for id: String) -> Bool { busyCardIDs.contains(id) }
+    var pendingCount: Int { cards.filter { ["ready", "editing", "paused", "submitting"].contains($0.state) }.count }
+    var approvedExampleCount: Int { feedback.filter { $0.approved && !$0.rewrite.isEmpty }.count }
+    var modeLabel: String { isDemo ? "隔离演示 · 不发送微信消息" : (isLocal ? "真实微信 · 本机发送并核对回执" : "云端候选 · 由服务端发送") }
+    var onDemoSend: ((String, [String]) -> Void)?
+    var onDemoIncoming: ((String, String) -> Void)?
+    var onCloudRunning: ((Bool) -> Void)?
+
+    private let defaults: UserDefaults
+    private let now: () -> TimeInterval
+    private let automatic: Bool
+    private var client: (any CloudServing)?
+    private var people: [Person] = []
+    private var timer: Task<Void, Never>?
+    private var poller: Task<Void, Never>?
+    private var session = UUID()
+    private var serverOffset: TimeInterval = 0
+    private var refreshing = false
+    private var changeGeneration = 0
+    private var latestServerTime: TimeInterval = -.infinity
+    private let storageKey = "cn.zhiliao.public.preview.cicada-demo"
+
+    init(defaults: UserDefaults = .standard, now: @escaping () -> TimeInterval = { Date().timeIntervalSince1970 }, automatic: Bool = true) {
+        self.defaults = defaults; self.now = now; self.automatic = automatic
+        restore()
+    }
+
+    func sync(running: Bool, contacts: [Person]) {
+        self.running = running; people = contacts
+        guard isDemo else { return }
+        let selected = Set(contacts.filter(\.isSelected).map(\.id))
+        for index in cards.indices where ["ready", "editing", "paused"].contains(cards[index].state) {
+            if !selected.contains(cards[index].peer) {
+                cards[index].state = "cancelled"; cards[index].deadline = nil; cards[index].revision += 1
+            } else if !running && cards[index].state == "ready" {
+                cards[index].state = "paused"; cards[index].deadline = nil; cards[index].revision += 1
+            }
+        }
+        if running { activateQueued() }
+        persist(); ensureTimer()
+    }
+
+    func useCloud(_ client: any CloudServing, running: Bool, local: Bool = false) {
+        persist(); session = UUID(); refreshing = false; changeGeneration += 1; timer?.cancel(); timer = nil; poller?.cancel()
+        self.client = client; isDemo = false; isLocal = local; self.running = running
+        cards = []; feedback = []; serverOffset = 0; latestServerTime = -.infinity; notice = nil; isBusy = false; busyCardIDs = []
+        guard automatic else { return }
+        let epoch = session
+        poller = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.session == epoch, !self.isDemo else { return }
+                await self.refresh()
+                do { try await Task.sleep(nanoseconds: self.running || self.pendingCount > 0 ? 500_000_000 : 2_000_000_000) }
+                catch { return }
+            }
+        }
+    }
+
+    func useDemo() {
+        session = UUID(); refreshing = false; changeGeneration += 1; poller?.cancel(); poller = nil; timer?.cancel(); timer = nil
+        client = nil; isDemo = true; isLocal = false; running = false; isBusy = false; busyCardIDs = []; latestServerTime = -.infinity; serverOffset = 0; notice = nil
+        restore()
+    }
+
+    func resetDemo() {
+        guard isDemo else { return }
+        timer?.cancel(); timer = nil
+        defaults.removeObject(forKey: storageKey)
+        cards = []; feedback = []; running = false; notice = "春秋蝉演示已重置"
+    }
+
+    func simulate() {
+        guard isDemo else { notice = "云端模式只处理真实来信，不加入演示消息"; return }
+        guard running else { notice = "请先开始演示，再添加模拟来信"; return }
+        let selected = people.filter(\.isSelected).prefix(2)
+        guard !selected.isEmpty else { notice = "请先勾选模拟联系人"; return }
+        for (index, person) in selected.enumerated() {
+            let input = index == 0 ? "这猫把我包当窝了" : "行吧那我回家洗"
+            onDemoIncoming?(person.id, input)
+            receiveDemo(peer: person.id, name: person.name, incoming: input)
+        }
+        notice = "两位联系人的候选已分别入队，不操作将默认发送"
+    }
+
+    /// Preset generation is deterministic and is never called a DeepSeek result.
+    func receiveDemo(peer: String, name: String, incoming: String) {
+        guard isDemo, running, people.contains(where: { $0.id == peer && $0.isSelected }), !incoming.isEmpty else { return }
+        let candidates = demoCandidates(peer: peer, incoming: incoming)
+        let occupied = cards.contains { $0.peer == peer && ["ready", "editing", "paused", "submitting"].contains($0.state) }
+        cards.append(CicadaCard(id: UUID().uuidString, peer: peer, contactName: name, incoming: incoming,
+                                candidates: candidates, selectedID: candidates[0].id,
+                                state: occupied ? "paused" : "ready", revision: 1,
+                                deadline: occupied ? nil : now() + 3, chosenMessages: [], error: ""))
+        if cards.count > 200 {
+            let protected = Set(feedback.map(\.id))
+            let recent = Set(cards.filter { ["sent", "cancelled", "error"].contains($0.state) }.suffix(100).map(\.id))
+            let completed = cards.filter { ["sent", "cancelled", "error"].contains($0.state) && (protected.contains($0.id) || recent.contains($0.id)) }
+            let pending = cards.filter { !["sent", "cancelled", "error"].contains($0.state) }
+            cards = Array(completed) + pending
+        }
+        persist(); ensureTimer()
+    }
+
+    func secondsRemaining(for card: CicadaCard) -> Int {
+        guard card.state == "ready", let deadline = card.deadline else { return 0 }
+        return max(0, Int(ceil(deadline - (now() + (isDemo ? 0 : serverOffset)))))
+    }
+
+    /// A main-actor commit occurs before callbacks. Choose/timeout cannot duplicate.
+    func tick() {
+        guard isDemo, running else { return }
+        let due = cards.filter { $0.state == "ready" && ($0.deadline ?? .infinity) <= now() }.map(\.id)
+        for id in due {
+            guard let card = cards.first(where: { $0.id == id }), let candidate = card.candidates.first(where: { $0.id == card.selectedID }) else { continue }
+            commitDemo(id: id, messages: candidate.messages)
+        }
+        persist()
+    }
+
+    func choose(cardID: String, candidateID: String) async {
+        guard let card = current(cardID), card.isActionable else { return }
+        if isDemo {
+            guard running, let candidate = card.candidates.first(where: { $0.id == candidateID }) else { return }
+            if card.state == "ready", (card.deadline ?? 0) <= now() { tick(); notice = "默认回复已经发送，请核对记录"; return }
+            if let i = cards.firstIndex(where: { $0.id == cardID }) { cards[i].selectedID = candidateID }
+            commitDemo(id: cardID, messages: candidate.messages)
+        } else { _ = await decide(card, action: "choose", candidateID: candidateID) }
+    }
+
+    func beginEditing(cardID: String) async -> Bool {
+        guard let card = current(cardID), card.isActionable else { return false }
+        if !isDemo { return await decide(card, action: "hold") }
+        guard running else { return false }
+        if card.state == "ready", (card.deadline ?? 0) <= now() { tick(); notice = "默认回复已经发送，未进入编辑"; return false }
+        guard let i = cards.firstIndex(where: { $0.id == cardID }) else { return false }
+        cards[i].state = "editing"; cards[i].deadline = nil; cards[i].revision += 1; persist(); return true
+    }
+
+    func submitEdit(cardID: String, messages: [String]) async -> Bool {
+        guard let clean = Self.validMessages(messages), let card = current(cardID), card.state == "editing" else {
+            notice = "请填写一至三条完整消息，每条不超过 2000 字"; return false
+        }
+        if !isDemo { return await decide(card, action: "edit", messages: clean) }
+        guard running else { notice = "演示已暂停，编辑稿可以继续保留"; return false }
+        commitDemo(id: cardID, messages: clean); return true
+    }
+
+    func cancel(cardID: String) async {
+        guard let card = current(cardID), ["ready", "editing", "paused"].contains(card.state) else { return }
+        if !isDemo { _ = await decide(card, action: "cancel"); return }
+        if card.state == "ready", (card.deadline ?? 0) <= now() { tick(); notice = "默认回复已经发送，未取消已发送内容"; return }
+        guard let i = cards.firstIndex(where: { $0.id == cardID }) else { return }
+        cards[i].state = "cancelled"; cards[i].deadline = nil; cards[i].revision += 1
+        activateQueued(); persist()
+    }
+
+    func recordFeedback(cardID: String, tag: String, rewrite: [String], scope: String, approved: Bool) async -> Bool {
+        guard approved, CicadaFeedback.tagLabels[tag] != nil, ["peer", "general"].contains(scope),
+              let card = current(cardID), ["sent", "cancelled", "error"].contains(card.state),
+              (rewrite.isEmpty || Self.validMessages(rewrite) != nil) else {
+            notice = "请核对反馈及一至三条改稿，并明确确认后再保存"; return false
+        }
+        guard !isBusy(for: cardID) else { return false }
+        if isDemo {
+            let row = CicadaFeedback(id: card.id, peer: card.peer, tag: tag,
+                                     rewrite: rewrite.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }, scope: scope,
+                                     approved: true, createdAt: now(), revision: (feedback.first { $0.id == card.id }?.revision ?? 0) + 1)
+            feedback.removeAll { $0.id == row.id }; feedback.append(row); feedback = Array(feedback.suffix(200)); persist()
+            notice = rewrite.isEmpty ? "已记录语气问题，未把模型原话当成你的风格" : "已确认改稿；后续同类演示会参考它，真实模型需连接 R12 云端"; return true
+        }
+        guard let client else { return false }
+        let epoch = session; beginMutation(cardID)
+        defer { if session == epoch { endMutation(cardID) } }
+        do {
+            let value = try await client.saveCicadaFeedback(CicadaFeedbackRequest(id: card.id, revision: card.revision, tag: tag, rewrite: rewrite, scope: scope, approved: true))
+            guard session == epoch else { return false }
+            try apply(value); notice = rewrite.isEmpty ? "语气问题已记录" : "确认改稿已保存，后续生成会按范围参考"; return true
+        } catch { if session == epoch { notice = Self.friendly(error) }; return false }
+    }
+
+    func removeFeedback(id: String) async -> Bool {
+        guard !isBusy(for: id) else { return false }
+        if isDemo { feedback.removeAll { $0.id == id }; persist(); notice = "已撤回这条语气参考"; return true }
+        guard let client else { return false }
+        let epoch = session; beginMutation(id)
+        defer { if session == epoch { endMutation(id) } }
+        do {
+            let value = try await client.removeCicadaFeedback(id: id)
+            guard session == epoch else { return false }
+            try apply(value); notice = "已撤回这条语气参考，后续生成不再使用"; return true
+        } catch { if session == epoch { notice = Self.friendly(error) }; return false }
+    }
+
+    func refresh() async {
+        guard !isDemo, let client, !isBusy, !refreshing else { return }
+        let epoch = session; let generation = changeGeneration; refreshing = true
+        defer { if session == epoch { refreshing = false } }
+        do {
+            let value = try await client.cicadaSnapshot()
+            guard session == epoch, generation == changeGeneration else { return }
+            try apply(value)
+        } catch {
+            if session == epoch, generation == changeGeneration { notice = Self.friendly(error) }
+        }
+    }
+
+    private func decide(_ card: CicadaCard, action: String, candidateID: String? = nil, messages: [String]? = nil) async -> Bool {
+        guard !isBusy(for: card.id), let client else { return false }
+        let epoch = session; beginMutation(card.id)
+        defer { if session == epoch { endMutation(card.id) } }
+        do {
+            let value = try await client.decideCicada(CicadaDecision(id: card.id, revision: card.revision, action: action, candidateID: candidateID, messages: messages))
+            guard session == epoch else { return false }
+            try apply(value); return action != "hold" || current(card.id)?.state == "editing"
+        } catch { if session == epoch { notice = Self.friendly(error) }; return false }
+    }
+
+    private func apply(_ value: CicadaSnapshot) throws {
+        guard value.windowSeconds == 3, value.serverTime.isFinite,
+              value.items.count <= 2200, Set(value.items.map(\.id)).count == value.items.count,
+              value.items.allSatisfy({ !$0.id.isEmpty && !$0.peer.isEmpty && $0.revision > 0 &&
+                  ["ready", "editing", "submitting", "sent", "cancelled", "error", "paused"].contains($0.state) &&
+                  $0.candidates.count <= 3 && $0.candidates.allSatisfy({ Self.validMessages($0.messages) != nil }) &&
+                  ($0.deadline == nil || $0.deadline!.isFinite) }),
+              value.feedback.count <= 1000 else { throw CloudFailure.invalidResponse }
+        // A response created before a concurrent action cannot roll back its result.
+        guard value.serverTime >= latestServerTime else { return }
+        latestServerTime = value.serverTime
+        let previous = Dictionary(uniqueKeysWithValues: cards.map { ($0.id, $0) })
+        cards = value.items.reversed().map { incoming in
+            if let current = previous[incoming.id], current.revision > incoming.revision { return current }
+            return incoming
+        }
+        feedback = Array(value.feedback.reversed())
+        running = value.running; serverOffset = value.serverTime - now()
+        onCloudRunning?(value.running)
+    }
+
+    private func beginMutation(_ id: String) { changeGeneration += 1; busyCardIDs.insert(id); isBusy = true }
+    private func endMutation(_ id: String) { busyCardIDs.remove(id); isBusy = !busyCardIDs.isEmpty }
+
+    private func current(_ id: String) -> CicadaCard? { cards.first { $0.id == id } }
+    private func commitDemo(id: String, messages: [String]) {
+        guard isDemo, running, let i = cards.firstIndex(where: { $0.id == id }), cards[i].isActionable,
+              people.contains(where: { $0.id == cards[i].peer && $0.isSelected }) else { return }
+        cards[i].state = "sent"; cards[i].chosenMessages = messages; cards[i].deadline = nil; cards[i].revision += 1
+        let peer = cards[i].peer; persist(); onDemoSend?(peer, messages); activateQueued(); persist()
+    }
+    private func activateQueued() {
+        guard running else { return }
+        var active = Set(cards.filter { ["ready", "editing", "submitting"].contains($0.state) }.map(\.peer))
+        let selected = Set(people.filter(\.isSelected).map(\.id))
+        for i in cards.indices where cards[i].state == "paused" && selected.contains(cards[i].peer) {
+            guard !active.contains(cards[i].peer) else { continue }
+            cards[i].state = "ready"; cards[i].deadline = now() + 3; cards[i].revision += 1; active.insert(cards[i].peer)
+        }
+    }
+    private func demoCandidates(peer: String, incoming: String) -> [CicadaCandidate] {
+        let latest = feedback.reversed().first { $0.approved && !$0.rewrite.isEmpty && ($0.scope == "general" || $0.peer == peer) &&
+            current($0.id).map { Self.topic($0.incoming) == Self.topic(incoming) } == true }
+        var primary: [String]; var alternate: [String]
+        if incoming.contains("猫") { primary = ["它还挺会挑地方", "你最后咋拿回来的"]; alternate = ["你这包算被它征用了"] }
+        else if incoming.contains("回家洗") { primary = ["哈哈 被我说动了"]; alternate = ["好嘛 那你先回去"] }
+        else if incoming.contains("叫") || incoming.contains("名字") { primary = ["我叫阿辰", "叫我小辰就行"]; alternate = ["小辰", "大名阿辰"] }
+        else { primary = ["在呢 你说", "我听着"]; alternate = ["刚看到", "你想聊啥"] }
+        if let latest { primary = latest.rewrite }
+        return [CicadaCandidate(id: "c1", messages: primary), CicadaCandidate(id: "c2", messages: alternate)]
+    }
+    private static func topic(_ text: String) -> String {
+        if text.contains("猫") { return "cat" }; if text.contains("回家洗") { return "wash" }
+        if text.contains("叫") || text.contains("名字") { return "name" }; return text
+    }
+    private static func validMessages(_ rows: [String]) -> [String]? {
+        guard (1...3).contains(rows.count) else { return nil }
+        let clean = rows.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard clean.allSatisfy({ !$0.isEmpty && $0.count <= 2000 && !$0.unicodeScalars.contains(where: { $0.value < 32 && ![9, 10].contains($0.value) }) }), Set(clean).count == clean.count else { return nil }
+        return clean
+    }
+    private func ensureTimer() {
+        guard automatic, isDemo, running, timer == nil else { return }
+        let epoch = session
+        timer = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
+                guard let self, self.session == epoch, self.isDemo, self.running else { break }; self.tick()
+            }
+            if let self, self.session == epoch { self.timer = nil }
+        }
+    }
+    private struct Stored: Codable { var cards: [CicadaCard]; var feedback: [CicadaFeedback] }
+    private func persist() {
+        guard isDemo, let data = try? JSONEncoder().encode(Stored(cards: cards, feedback: feedback)) else { return }
+        defaults.set(data, forKey: storageKey)
+    }
+    private func restore() {
+        cards = []; feedback = []
+        guard let data = defaults.data(forKey: storageKey), let saved = try? JSONDecoder().decode(Stored.self, from: data) else { return }
+        feedback = Array(saved.feedback.suffix(200))
+        let protected = Set(feedback.map(\.id))
+        let recent = Set(saved.cards.suffix(200).map(\.id))
+        cards = saved.cards.filter { protected.contains($0.id) || recent.contains($0.id) }
+        for i in cards.indices where !["sent", "cancelled", "error", "editing"].contains(cards[i].state) { cards[i].state = "cancelled"; cards[i].deadline = nil; cards[i].revision += 1 }
+        running = false
+    }
+    private static func friendly(_ error: Error) -> String {
+        if error as? CloudFailure == .server("not_found") { return "当前服务还没有春秋蝉接口，请连接 R12 服务；未发送任何候选" }
+        return (error as? CloudFailure)?.errorDescription ?? "这次操作未确认成功，请刷新后核对，编辑稿仍可保留"
+    }
+}

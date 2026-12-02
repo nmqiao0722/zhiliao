@@ -1,0 +1,16 @@
+name: 功能建议
+description: 说明你希望改善的具体使用场景
+title: "[Idea] "
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: 当前哪里不顺手
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 希望如何操作
+    validations:
+      required: true

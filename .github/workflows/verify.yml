@@ -1,0 +1,27 @@
+name: Verify public preview
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-tests:
+    runs-on: macos-14
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Check public source tree
+        run: python scripts/check_public_tree.py
+      - name: Install backend test dependencies
+        run: python -m pip install -r Backend/Runtime/src/requirements.txt
+      - name: Test shared core and synthetic backend
+        run: make test PYTHON=python
+      - name: Build offline native preview
+        run: make build

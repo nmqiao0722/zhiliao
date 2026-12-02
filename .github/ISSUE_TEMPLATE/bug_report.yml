@@ -1,0 +1,40 @@
+name: 问题反馈
+description: 使用模拟内容描述可以复现的问题
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: "请勿粘贴聊天记录、联系人、密钥或完整运行日志。"
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 运行方式
+      options:
+        - 离线演示
+        - 实验微信连接
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 系统与版本
+      placeholder: "macOS 14+ / Apple Silicon / commit"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 如何复现
+      description: 请用虚构联系人和模拟内容说明
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 期待结果与实际结果
+    validations:
+      required: true
+  - type: input
+    id: diagnostic
+    attributes:
+      label: 诊断编号（如有）

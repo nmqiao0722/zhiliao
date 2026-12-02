@@ -1,0 +1,388 @@
+import XCTest
+@testable import ZhiliaoMobile
+
+final class CicadaModelTests: XCTestCase {
+    @MainActor private func fixture() -> (CicadaModel, CicadaClock, UserDefaults) {
+        let suite = "zhiliao-r12-cicada-tests-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        let clock = CicadaClock()
+        let model = CicadaModel(defaults: defaults, now: { clock.time }, automatic: false)
+        model.sync(running: true, contacts: people())
+        return (model, clock, defaults)
+    }
+    private func people(secondSelected: Bool = true) -> [Person] {
+        [Person(id: "p1", name: "小夏", tagline: "模拟", tintIndex: 0, isSelected: true, note: "", isPinned: false),
+         Person(id: "p2", name: "阿晴", tagline: "模拟", tintIndex: 1, isSelected: secondSelected, note: "", isPinned: false)]
+    }
+
+    @MainActor func testTwoPeersAutoSendAtThreeSecondsAndNeverDuplicateOnLateChoice() async throws {
+        let (model, clock, _) = fixture()
+        var sent: [(String, [String])] = []
+        model.onDemoSend = { sent.append(($0, $1)) }
+        model.simulate()
+        XCTAssertEqual(model.cards.count, 2)
+        XCTAssertEqual(model.pendingCount, 2)
+        clock.time = 102.99; model.tick()
+        XCTAssertEqual(sent.count, 0)
+        clock.time = 103; model.tick()
+        XCTAssertEqual(sent.map(\.0), ["p1", "p2"])
+        XCTAssertEqual(sent.map { $0.1.count }, [2, 1])
+        let first = try XCTUnwrap(model.cards.first)
+        await model.choose(cardID: first.id, candidateID: "c2")
+        model.tick()
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(model.approvedExampleCount, 0, "Autosent model samples must never train the personal style.")
+    }
+
+    @MainActor func testChoiceImmediatelyCommitsOnlyOneCandidateAndTimeoutLoses() async throws {
+        let (model, clock, _) = fixture()
+        var sent: [[String]] = []; model.onDemoSend = { _, rows in sent.append(rows) }
+        model.receiveDemo(peer: "p1", name: "小夏", incoming: "这猫把包当窝了")
+        let card = try XCTUnwrap(model.cards.first)
+        await model.choose(cardID: card.id, candidateID: "c2")
+        XCTAssertEqual(sent, [card.candidates[1].messages])
+        clock.time = 110; model.tick()
+        await model.choose(cardID: card.id, candidateID: "c1")
+        XCTAssertEqual(sent.count, 1)
+    }
+
+    @MainActor func testExactDeadlineRejectsHoldAndKeepsDefault() async throws {
+        let (model, clock, _) = fixture()
+        var sent = 0; model.onDemoSend = { _, _ in sent += 1 }
+        model.simulate()
+        let card = try XCTUnwrap(model.cards.first)
+        clock.time = 103
+        let held = await model.beginEditing(cardID: card.id)
+        XCTAssertFalse(held)
+        XCTAssertEqual(sent, 2)
+        XCTAssertEqual(model.cards.first?.state, "sent")
+    }
+
+    @MainActor func testEditHoldFreezesOwnCountdownButOtherPeerContinuesThenEditedPartsSend() async throws {
+        let (model, clock, _) = fixture()
+        var sent: [String] = []; model.onDemoSend = { peer, _ in sent.append(peer) }
+        model.simulate()
+        let card = try XCTUnwrap(model.cards.first)
+        let held = await model.beginEditing(cardID: card.id)
+        XCTAssertTrue(held)
+        clock.time = 1000; model.tick()
+        XCTAssertEqual(sent, ["p2"])
+        XCTAssertEqual(model.cards.first?.state, "editing")
+        let saved = await model.submitEdit(cardID: card.id, messages: ["还挺会挑地方", "你最后咋拿回来的"])
+        XCTAssertTrue(saved)
+        XCTAssertEqual(sent, ["p2", "p1"])
+        XCTAssertEqual(model.cards.first?.chosenMessages.count, 2)
+    }
+
+    @MainActor func testHeldEditingSurvivesPauseResumeAndLocalRestartWithoutAutoSend() async throws {
+        let (model, clock, defaults) = fixture()
+        model.receiveDemo(peer: "p1", name: "小夏", incoming: "这猫把包当窝了")
+        let card = try XCTUnwrap(model.cards.first)
+        let held = await model.beginEditing(cardID: card.id); XCTAssertTrue(held)
+        model.sync(running: false, contacts: people())
+        model.sync(running: true, contacts: people())
+        clock.time = 1000; model.tick()
+        XCTAssertEqual(model.cards.first?.state, "editing")
+        XCTAssertNil(model.cards.first?.deadline)
+        let restored = CicadaModel(defaults: defaults, now: { clock.time }, automatic: false)
+        restored.sync(running: true, contacts: people())
+        clock.time = 2000; restored.tick()
+        XCTAssertEqual(restored.cards.first?.state, "editing")
+        XCTAssertEqual(restored.cards.first?.chosenMessages, [])
+    }
+
+    @MainActor func testSamePeerFIFOAndCancellationOnlyReleasesThatPeer() async throws {
+        let (model, clock, _) = fixture()
+        model.receiveDemo(peer: "p1", name: "小夏", incoming: "第一条")
+        model.receiveDemo(peer: "p1", name: "小夏", incoming: "第二条")
+        model.receiveDemo(peer: "p2", name: "阿晴", incoming: "第三条")
+        XCTAssertEqual(model.cards.map(\.state), ["ready", "paused", "ready"])
+        let first = try XCTUnwrap(model.cards.first)
+        await model.cancel(cardID: first.id)
+        XCTAssertEqual(model.cards.map(\.state), ["cancelled", "ready", "ready"])
+        clock.time = 103; model.tick()
+        XCTAssertEqual(model.cards.map(\.state), ["cancelled", "sent", "sent"])
+    }
+
+    @MainActor func testPauseUnselectAndRestartNeverCauseOldAutosend() async throws {
+        let (model, clock, defaults) = fixture()
+        var sent = 0; model.onDemoSend = { _, _ in sent += 1 }
+        model.simulate()
+        model.sync(running: false, contacts: people())
+        clock.time = 1000; model.tick(); XCTAssertEqual(sent, 0)
+        model.sync(running: true, contacts: people(secondSelected: false))
+        XCTAssertEqual(model.cards.last?.state, "cancelled")
+        clock.time = 1002.99; model.tick(); XCTAssertEqual(sent, 0)
+        let restored = CicadaModel(defaults: defaults, now: { clock.time }, automatic: false)
+        restored.sync(running: true, contacts: people())
+        clock.time = 2000; restored.tick()
+        XCTAssertTrue(restored.cards.allSatisfy { $0.state == "cancelled" })
+        XCTAssertEqual(sent, 0)
+    }
+
+    @MainActor func testExplicitRewriteBecomesScopedReferenceAndCanBeRevoked() async throws {
+        let (model, _, _) = fixture()
+        model.receiveDemo(peer: "p1", name: "小夏", incoming: "这猫把包当窝了")
+        let card = try XCTUnwrap(model.cards.first)
+        await model.choose(cardID: card.id, candidateID: "c1")
+        let rejected = await model.recordFeedback(cardID: card.id, tag: "not_me", rewrite: ["你这包被征用了"], scope: "peer", approved: false)
+        XCTAssertFalse(rejected)
+        XCTAssertEqual(model.approvedExampleCount, 0)
+        let saved = await model.recordFeedback(cardID: card.id, tag: "not_me", rewrite: ["你这包被征用了"], scope: "peer", approved: true)
+        XCTAssertTrue(saved)
+        XCTAssertEqual(model.approvedExampleCount, 1)
+        model.receiveDemo(peer: "p1", name: "小夏", incoming: "这猫真会挑地方")
+        model.receiveDemo(peer: "p2", name: "阿晴", incoming: "这猫真会挑地方")
+        XCTAssertEqual(model.cards[1].candidates[0].messages, ["你这包被征用了"])
+        XCTAssertNotEqual(model.cards[2].candidates[0].messages, ["你这包被征用了"])
+        let removed = await model.removeFeedback(id: card.id)
+        XCTAssertTrue(removed)
+        model.receiveDemo(peer: "p1", name: "小夏", incoming: "这猫又来了")
+        XCTAssertNotEqual(model.cards.last?.candidates[0].messages, ["你这包被征用了"])
+    }
+
+    @MainActor func testTagOnlyFeedbackAndUnrelatedContextsNeverBecomePersonalText() async throws {
+        let (model, _, _) = fixture()
+        model.receiveDemo(peer: "p1", name: "小夏", incoming: "这猫把包当窝了")
+        let card = try XCTUnwrap(model.cards.first)
+        await model.choose(cardID: card.id, candidateID: "c1")
+        let tagOnly = await model.recordFeedback(cardID: card.id, tag: "too_long", rewrite: [], scope: "general", approved: true)
+        XCTAssertTrue(tagOnly); XCTAssertEqual(model.approvedExampleCount, 0)
+        let saved = await model.recordFeedback(cardID: card.id, tag: "not_me", rewrite: ["包被征用了"], scope: "general", approved: true)
+        XCTAssertTrue(saved)
+        model.receiveDemo(peer: "p2", name: "阿晴", incoming: "这猫把包当窝了")
+        XCTAssertEqual(model.cards.last?.candidates[0].messages, ["包被征用了"])
+        model.receiveDemo(peer: "p1", name: "小夏", incoming: "你叫什么名字")
+        XCTAssertEqual(model.cards.last?.candidates[0].messages, ["我叫阿辰", "叫我小辰就行"])
+    }
+
+    @MainActor func testInvalidEditRetainsHeldCardAndCannotSendBlankOrFourParts() async throws {
+        let (model, clock, _) = fixture()
+        model.simulate()
+        let card = try XCTUnwrap(model.cards.first)
+        let held = await model.beginEditing(cardID: card.id); XCTAssertTrue(held)
+        let blank = await model.submitEdit(cardID: card.id, messages: ["  "]); XCTAssertFalse(blank)
+        let tooMany = await model.submitEdit(cardID: card.id, messages: ["a", "b", "c", "d"]); XCTAssertFalse(tooMany)
+        clock.time = 200; model.tick()
+        XCTAssertEqual(model.cards.first?.state, "editing")
+        XCTAssertEqual(model.cards.first?.chosenMessages, [])
+    }
+
+    @MainActor func testCloudTimeoutIsDisplayOnlyAndFailedDecisionDoesNotFakeSend() async throws {
+        let (model, clock, _) = fixture()
+        let remote = CicadaTestCloud()
+        model.useCloud(remote, running: true)
+        await model.refresh()
+        XCTAssertFalse(model.isDemo)
+        XCTAssertEqual(model.cards.count, 1)
+        clock.time = 10000; model.tick()
+        XCTAssertEqual(model.cards.first?.state, "ready")
+        await remote.failDecisions()
+        let held = await model.beginEditing(cardID: "source-1")
+        XCTAssertFalse(held)
+        XCTAssertEqual(model.cards.first?.state, "ready")
+        XCTAssertNotNil(model.notice)
+        let calls = await remote.decisionsCount(); XCTAssertEqual(calls, 1)
+        model.useDemo()
+        XCTAssertTrue(model.isDemo); XCTAssertFalse(model.running)
+        XCTAssertFalse(model.cards.contains { $0.id == "source-1" })
+    }
+
+    @MainActor func testSlowBackgroundReadNeverBlocksHoldAndCannotRollbackItsResult() async throws {
+        let (model, _, _) = fixture()
+        let remote = CicadaTestCloud()
+        model.useCloud(remote, running: true)
+        await model.refresh()
+        await remote.suspendNextRead()
+        let refresh = Task { await model.refresh() }
+        for _ in 0..<100 {
+            if await remote.hasBlockedRead() { break }
+            await Task.yield()
+        }
+        let blocked = await remote.hasBlockedRead(); XCTAssertTrue(blocked)
+        XCTAssertFalse(model.isBusy, "A routine GET cannot disable the three-second decision window.")
+        let held = await model.beginEditing(cardID: "source-1")
+        XCTAssertTrue(held)
+        XCTAssertEqual(model.cards.first?.state, "editing")
+        try await remote.releaseRead()
+        await refresh.value
+        XCTAssertEqual(model.cards.first?.state, "editing", "The stale GET started before the hold must not undo it.")
+        XCTAssertEqual(model.cards.first?.revision, 2)
+    }
+
+    @MainActor func testSlowPeerDecisionDoesNotBlockOtherPeerAndOlderResponseCannotRollback() async throws {
+        let (model, _, _) = fixture()
+        let remote = ParallelCicadaCloud()
+        model.useCloud(remote, running: true)
+        await model.refresh()
+        XCTAssertEqual(model.cards.map(\.id), ["source-1", "source-2"], "Cloud newest-first snapshots must match the demo chronological storage.")
+        let first = Task { await model.beginEditing(cardID: "source-1") }
+        for _ in 0..<100 {
+            if await remote.hasBlockedDecision() { break }
+            await Task.yield()
+        }
+        XCTAssertTrue(model.isBusy(for: "source-1"))
+        XCTAssertFalse(model.isBusy(for: "source-2"))
+        let second = await model.beginEditing(cardID: "source-2")
+        XCTAssertTrue(second, "A slow request for one peer cannot consume another peer's decision window.")
+        try await remote.releaseDecision()
+        let firstResult = await first.value
+        XCTAssertTrue(firstResult)
+        XCTAssertTrue(model.cards.allSatisfy { $0.state == "editing" && $0.revision == 2 })
+        XCTAssertFalse(model.isBusy)
+    }
+
+    @MainActor func testApprovedDemoReferenceSurvivesHistoryPruningAndRestart() async throws {
+        let (model, clock, defaults) = fixture()
+        model.receiveDemo(peer: "p1", name: "小夏", incoming: "这猫把包当窝了")
+        let source = try XCTUnwrap(model.cards.first)
+        await model.choose(cardID: source.id, candidateID: "c1")
+        let saved = await model.recordFeedback(cardID: source.id, tag: "not_me", rewrite: ["包被它征用了"], scope: "peer", approved: true)
+        XCTAssertTrue(saved)
+        for index in 0..<205 {
+            model.receiveDemo(peer: "p2", name: "阿晴", incoming: "无关的模拟消息\(index)")
+            let card = try XCTUnwrap(model.cards.last)
+            await model.choose(cardID: card.id, candidateID: "c1")
+        }
+        XCTAssertNotNil(model.cards.first { $0.id == source.id })
+        let restored = CicadaModel(defaults: defaults, now: { clock.time }, automatic: false)
+        restored.sync(running: true, contacts: people())
+        restored.receiveDemo(peer: "p1", name: "小夏", incoming: "这猫又来了")
+        XCTAssertEqual(restored.cards.last?.candidates.first?.messages, ["包被它征用了"])
+        XCTAssertEqual(restored.approvedExampleCount, 1)
+    }
+
+    func testCloudWireContractUsesExactRoutesBodiesAndBearerOnly() async throws {
+        let capture = CicadaWireProtocol.capture
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [CicadaWireProtocol.self]
+        let token = String(repeating: "C", count: 43)
+        let client = try CloudClient(url: "https://cicada.example.test", token: token, configuration: configuration)
+        capture.reset()
+        let snapshot = try await client.cicadaSnapshot()
+        XCTAssertEqual(snapshot.items[0].chosenMessages, [])
+        XCTAssertEqual(snapshot.items[0].revision, 1)
+        _ = try await client.decideCicada(CicadaDecision(id: "source-1", revision: 1, action: "choose", candidateID: "c2"))
+        _ = try await client.decideCicada(CicadaDecision(id: "source-1", revision: 2, action: "hold"))
+        _ = try await client.decideCicada(CicadaDecision(id: "source-1", revision: 3, action: "edit", messages: ["第一条", "第二条"]))
+        _ = try await client.saveCicadaFeedback(CicadaFeedbackRequest(id: "source-1", revision: 4, tag: "not_me", rewrite: ["我会这样说"], scope: "peer", approved: true))
+        _ = try await client.removeCicadaFeedback(id: "source-1")
+        let requests = capture.requests()
+        XCTAssertEqual(requests.map { $0.url!.path }, ["/v1/cicada", "/v1/cicada/decide", "/v1/cicada/decide", "/v1/cicada/decide", "/v1/cicada/feedback", "/v1/cicada/feedback/remove"])
+        XCTAssertEqual(requests.map(\.httpMethod), ["GET", "POST", "POST", "POST", "POST", "POST"])
+        for request in requests {
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer " + token)
+            XCTAssertNil(request.url!.query)
+            XCTAssertFalse(request.url!.absoluteString.contains(token))
+        }
+        let bodies = try requests.dropFirst().map { try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap($0.httpBody)) as? [String: Any]) }
+        XCTAssertEqual(Set(bodies[0].keys), ["id", "revision", "action", "candidate_id"])
+        XCTAssertEqual(Set(bodies[1].keys), ["id", "revision", "action"])
+        XCTAssertEqual(Set(bodies[2].keys), ["id", "revision", "action", "messages"])
+        XCTAssertEqual(Set(bodies[3].keys), ["id", "revision", "tag", "rewrite", "scope", "approved"])
+        XCTAssertEqual(Set(bodies[4].keys), ["id"])
+    }
+}
+
+@MainActor private final class CicadaClock { var time: TimeInterval = 100 }
+
+private let cicadaWireJSON = #"{"items":[{"id":"source-1","peer":"p1","contact_name":"小夏","incoming":"猫把包当窝了","candidates":[{"id":"c1","messages":["真会挑地方","你咋拿回来的"]},{"id":"c2","messages":["包被征用了"]}],"selected_id":"c1","state":"ready","revision":1,"deadline":103.0,"chosen_messages":[],"error":""}],"feedback":[],"server_time":100.0,"window_seconds":3,"running":true}"#
+
+private actor CicadaTestCloud: CloudServing {
+    nonisolated let baseURL = URL(string: "https://cicada.example.test")!
+    var fails = false
+    var count = 0
+    var suspendRead = false
+    var blockedRead: CheckedContinuation<CicadaSnapshot, Never>?
+    func suspendNextRead() { suspendRead = true }
+    func hasBlockedRead() -> Bool { blockedRead != nil }
+    func releaseRead() throws {
+        blockedRead?.resume(returning: try value())
+        blockedRead = nil
+    }
+    private func value() throws -> CicadaSnapshot { try JSONDecoder().decode(CicadaSnapshot.self, from: Data(cicadaWireJSON.utf8)) }
+    func failDecisions() { fails = true }
+    func decisionsCount() -> Int { count }
+    func cicadaSnapshot() async throws -> CicadaSnapshot {
+        if suspendRead {
+            suspendRead = false
+            return await withCheckedContinuation { blockedRead = $0 }
+        }
+        return try value()
+    }
+    func decideCicada(_ request: CicadaDecision) async throws -> CicadaSnapshot {
+        count += 1; if fails { throw CloudFailure.unavailable }
+        var snapshot = try value()
+        snapshot.items[0].state = request.action == "hold" ? "editing" : "submitting"
+        snapshot.items[0].deadline = nil
+        snapshot.items[0].revision = request.revision + 1
+        return snapshot
+    }
+    func status() async throws -> CloudStatus { throw CloudFailure.unavailable }
+    func contacts() async throws -> CloudContacts { throw CloudFailure.unavailable }
+    func saveContacts(selected: [String], revision: String) async throws -> CloudContacts { throw CloudFailure.unavailable }
+    func prompt() async throws -> CloudPrompt { throw CloudFailure.unavailable }
+    func savePrompt(_ text: String, revision: String) async throws -> CloudPrompt { throw CloudFailure.unavailable }
+    func setRunning(_ enabled: Bool) async throws -> CloudStatus { throw CloudFailure.unavailable }
+}
+
+private final class CicadaWireProtocol: URLProtocol, @unchecked Sendable {
+    static let capture = CicadaWireCapture()
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        var captured = request
+        if captured.httpBody == nil, let stream = captured.httpBodyStream {
+            stream.open(); defer { stream.close() }
+            var data = Data(); var buffer = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                data.append(buffer, count: count)
+            }
+            captured.httpBody = data
+        }
+        Self.capture.append(captured)
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(cicadaWireJSON.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+private final class CicadaWireCapture: @unchecked Sendable {
+    private let lock = NSLock(); private var rows: [URLRequest] = []
+    func reset() { lock.lock(); defer { lock.unlock() }; rows = [] }
+    func append(_ row: URLRequest) { lock.lock(); defer { lock.unlock() }; rows.append(row) }
+    func requests() -> [URLRequest] { lock.lock(); defer { lock.unlock() }; return rows }
+}
+
+private actor ParallelCicadaCloud: CloudServing {
+    nonisolated let baseURL = URL(string: "https://cicada.example.test")!
+    var blocked: CheckedContinuation<CicadaSnapshot, Never>?
+    private func snapshot(time: Double = 100, firstEditing: Bool = false, secondEditing: Bool = false) throws -> CicadaSnapshot {
+        var value = try JSONDecoder().decode(CicadaSnapshot.self, from: Data(cicadaWireJSON.utf8))
+        var first = value.items[0]
+        var second = first; second.id = "source-2"; second.peer = "p2"; second.contactName = "阿晴"
+        if firstEditing { first.state = "editing"; first.deadline = nil; first.revision = 2 }
+        if secondEditing { second.state = "editing"; second.deadline = nil; second.revision = 2 }
+        value.items = [second, first]; value.serverTime = time
+        return value
+    }
+    func hasBlockedDecision() -> Bool { blocked != nil }
+    func releaseDecision() throws {
+        blocked?.resume(returning: try snapshot(time: 150, firstEditing: true))
+        blocked = nil
+    }
+    func cicadaSnapshot() async throws -> CicadaSnapshot { try snapshot() }
+    func decideCicada(_ request: CicadaDecision) async throws -> CicadaSnapshot {
+        if request.id == "source-1" { return await withCheckedContinuation { blocked = $0 } }
+        return try snapshot(time: 200, firstEditing: true, secondEditing: true)
+    }
+    func status() async throws -> CloudStatus { throw CloudFailure.unavailable }
+    func contacts() async throws -> CloudContacts { throw CloudFailure.unavailable }
+    func saveContacts(selected: [String], revision: String) async throws -> CloudContacts { throw CloudFailure.unavailable }
+    func prompt() async throws -> CloudPrompt { throw CloudFailure.unavailable }
+    func savePrompt(_ text: String, revision: String) async throws -> CloudPrompt { throw CloudFailure.unavailable }
+    func setRunning(_ enabled: Bool) async throws -> CloudStatus { throw CloudFailure.unavailable }
+}
