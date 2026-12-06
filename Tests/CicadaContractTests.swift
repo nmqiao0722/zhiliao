@@ -3,6 +3,52 @@ import XCTest
 @testable import ZhiliaoMobile
 
 final class CicadaContractTests: XCTestCase {
+    @MainActor
+    func testNativeChronologicalOrderAndSnapshotSequenceSurviveClockReversal() async throws {
+        let first = CicadaCard(id: "older", peer: "p1", contactName: "模拟甲", incoming: "第一条",
+                               candidates: [CicadaCandidate(id: "c1", messages: ["收到"])], selectedID: "c1",
+                               state: "ready", revision: 1, deadline: 103, chosenMessages: [], error: "")
+        var second = first; second.id = "newer"; second.peer = "p2"; second.incoming = "第二条"
+        let olderFeedback = CicadaFeedback(id: "feedback-older", peer: "p1", tag: "not_me", rewrite: ["以前的说法"],
+                                           scope: "peer", approved: true, createdAt: 80, revision: 1)
+        var newerFeedback = olderFeedback; newerFeedback.id = "feedback-newer"; newerFeedback.createdAt = 90
+        let original = CicadaSnapshot(items: [first, second], feedback: [olderFeedback, newerFeedback],
+                                      serverTime: 100, windowSeconds: 3, running: true, snapshotRevision: 1)
+        let remote = NativeSnapshotFixture(value: original)
+        let suite = "zhiliao-native-snapshot-contract-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = CicadaModel(defaults: defaults, automatic: false)
+        model.useCloud(remote, running: true, local: true)
+        await model.refresh()
+        XCTAssertEqual(model.cards.map(\.id), ["older", "newer"], "CardStore already supplies oldest-first records.")
+        XCTAssertEqual(model.feedback.map(\.id), ["feedback-older", "feedback-newer"])
+
+        second.state = "editing"; second.revision = 2; second.deadline = nil
+        let latest = CicadaSnapshot(items: [second], feedback: [], serverTime: 90,
+                                    windowSeconds: 3, running: false, snapshotRevision: 2)
+        await remote.replace(latest)
+        await model.refresh()
+        XCTAssertEqual(model.cards.map(\.id), ["newer"])
+        XCTAssertEqual(model.cards.first?.state, "editing")
+        XCTAssertTrue(model.feedback.isEmpty, "A newer sequenced snapshot can authoritatively remove feedback.")
+        XCTAssertFalse(model.running, "A clock correction must not discard a newer stopped observation.")
+
+        var delayed = original; delayed.serverTime = 1_000
+        await remote.replace(delayed)
+        await model.refresh()
+        XCTAssertEqual(model.cards.map(\.id), ["newer"])
+        XCTAssertTrue(model.feedback.isEmpty)
+        XCTAssertFalse(model.running)
+
+        var invalid = latest; invalid.snapshotRevision = 0
+        await remote.replace(invalid)
+        await model.refresh()
+        XCTAssertNotNil(model.notice)
+        XCTAssertEqual(model.cards.map(\.id), ["newer"])
+        model.useDemo()
+    }
+
     func testPythonControllerSnapshotDecodesWithoutRenamingOrDroppingMessageParts() throws {
         let payload = #"""
 {
@@ -108,5 +154,20 @@ final class CicadaContractTests: XCTestCase {
         XCTAssertNil(sent.deadline)
         XCTAssertEqual(value.feedback.first?.scope, "peer")
         XCTAssertFalse(value.feedback.first?.rewrite.isEmpty ?? true)
+        XCTAssertNil(value.snapshotRevision, "Older cloud snapshots remain wire compatible.")
     }
+}
+
+private actor NativeSnapshotFixture: CloudServing {
+    nonisolated let baseURL = URL(fileURLWithPath: "/synthetic-native")
+    private var value: CicadaSnapshot
+    init(value: CicadaSnapshot) { self.value = value }
+    func replace(_ value: CicadaSnapshot) { self.value = value }
+    func cicadaSnapshot() async throws -> CicadaSnapshot { value }
+    func status() async throws -> CloudStatus { throw CloudFailure.unavailable }
+    func contacts() async throws -> CloudContacts { throw CloudFailure.unavailable }
+    func saveContacts(selected: [String], revision: String) async throws -> CloudContacts { throw CloudFailure.unavailable }
+    func prompt() async throws -> CloudPrompt { throw CloudFailure.unavailable }
+    func savePrompt(_ text: String, revision: String) async throws -> CloudPrompt { throw CloudFailure.unavailable }
+    func setRunning(_ enabled: Bool) async throws -> CloudStatus { throw CloudFailure.unavailable }
 }

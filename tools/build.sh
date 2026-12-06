@@ -3,6 +3,11 @@
 set -euo pipefail
 preview_root="$(cd "$(dirname "$0")/.." && pwd)"
 preview_app="$preview_root/dist/智了 Preview.app"
+preview_identifier="${ZHILIAO_PREVIEW_BUNDLE_ID:-com.zhiliao.preview}"
+if [[ ! "$preview_identifier" =~ ^[A-Za-z][A-Za-z0-9.-]+$ ]]; then
+  echo 'ZHILIAO_PREVIEW_BUNDLE_ID must be a valid dotted application identifier.' >&2
+  exit 1
+fi
 if [ "$(uname -s)" != Darwin ]; then
   echo 'The native preview requires macOS 14 or newer and Xcode Command Line Tools.' >&2
   exit 1
@@ -26,8 +31,8 @@ cat > "$preview_app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>ZhiliaoPreview</string>
 <key>CFBundleName</key><string>智了 Preview</string>
 <key>CFBundleDisplayName</key><string>智了 Preview</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>0.2.0</string>
+<key>CFBundleVersion</key><string>2</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
@@ -36,6 +41,7 @@ cat > "$preview_app/Contents/Info.plist" <<'PLIST'
 <key>NSAppleEventsUsageDescription</key><string>仅在你显式连接并启动本机微信适配器后，按你的选择控制微信。</string>
 </dict></plist>
 PLIST
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $preview_identifier" "$preview_app/Contents/Info.plist"
 /usr/bin/codesign --force --sign - "$preview_app"
 /usr/bin/codesign --verify --deep --strict "$preview_app"
 printf 'Built offline preview: %s\n' "$preview_app"

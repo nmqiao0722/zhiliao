@@ -232,6 +232,94 @@ final class CicadaModelTests: XCTestCase {
         XCTAssertFalse(model.isBusy)
     }
 
+    @MainActor func testPendingPeerDecisionStillRefreshesNewPeerAndKeepsNewestWholeSnapshot() async throws {
+        try await checkArrivingPeerWhileDecisionIsPending(sequenced: true)
+    }
+
+    @MainActor func testEqualLegacyTimestampsDoNotEraseNewPeerFeedbackOrResumeStoppedState() async throws {
+        try await checkArrivingPeerWhileDecisionIsPending(sequenced: false)
+    }
+
+    @MainActor private func checkArrivingPeerWhileDecisionIsPending(sequenced: Bool) async throws {
+        let (model, _, _) = fixture()
+        let remote = ArrivingPeerCloud(sequenced: sequenced)
+        model.useCloud(remote, running: true)
+        await model.refresh()
+        let pending = Task { await model.beginEditing(cardID: "source-1") }
+        for _ in 0..<100 {
+            if await remote.hasBlockedDecision() { break }
+            await Task.yield()
+        }
+        XCTAssertTrue(model.isBusy(for: "source-1"))
+        let duplicate = await model.beginEditing(cardID: "source-1")
+        XCTAssertFalse(duplicate)
+        await remote.introduceSecondPeer()
+        await model.refresh()
+        XCTAssertNotNil(model.cards.first { $0.id == "source-2" }, "A slow A operation must not hide B's three-second window.")
+        guard model.cards.contains(where: { $0.id == "source-2" }) else {
+            await remote.releaseDecision(); _ = await pending.value
+            return
+        }
+        XCTAssertFalse(model.isBusy(for: "source-2"))
+        let secondHeld = await model.beginEditing(cardID: "source-2")
+        XCTAssertTrue(secondHeld)
+        await remote.stop()
+        await model.refresh()
+        XCTAssertFalse(model.running)
+        await remote.releaseDecision()
+        let firstHeld = await pending.value
+        XCTAssertTrue(firstHeld)
+        XCTAssertEqual(model.cards.map(\.id), ["source-1", "source-2"])
+        XCTAssertTrue(model.cards.allSatisfy { $0.state == "editing" && $0.revision == 2 })
+        XCTAssertEqual(model.feedback.first?.rewrite, ["新的本人改稿"])
+        XCTAssertEqual(model.feedback.first?.revision, 2)
+        XCTAssertFalse(model.running, "An old A reply cannot undo a newer stopped snapshot.")
+        XCTAssertFalse(model.isBusy)
+        let counts = await remote.decisionCounts()
+        XCTAssertEqual(counts, ["source-1": 1, "source-2": 1])
+    }
+
+    @MainActor func testLegacyFeedbackDeletionSurvivesEarlierEqualTimeRead() async throws {
+        let (model, _, _) = fixture()
+        let remote = ArrivingPeerCloud(sequenced: false)
+        model.useCloud(remote, running: true)
+        await model.refresh()
+        XCTAssertEqual(model.feedback.count, 1)
+        await remote.suspendNextRead()
+        let oldRead = Task { await model.refresh() }
+        for _ in 0..<100 {
+            if await remote.hasBlockedRead() { break }
+            await Task.yield()
+        }
+        let removed = await model.removeFeedback(id: "archive")
+        XCTAssertTrue(removed)
+        XCTAssertTrue(model.feedback.isEmpty)
+        await remote.releaseRead()
+        await oldRead.value
+        XCTAssertTrue(model.feedback.isEmpty, "A pre-deletion GET must not resurrect a revoked style example.")
+    }
+
+    @MainActor func testPendingMutationFromPreviousSessionCannotChangeReplacementSession() async throws {
+        let (model, _, _) = fixture()
+        let remote = ArrivingPeerCloud(sequenced: true)
+        model.useCloud(remote, running: true)
+        await model.refresh()
+        let pending = Task { await model.beginEditing(cardID: "source-1") }
+        for _ in 0..<100 {
+            if await remote.hasBlockedDecision() { break }
+            await Task.yield()
+        }
+        model.useDemo()
+        let demoCards = model.cards
+        await remote.releaseDecision()
+        let held = await pending.value
+        XCTAssertFalse(held)
+        XCTAssertTrue(model.isDemo)
+        XCTAssertEqual(model.cards, demoCards)
+        XCTAssertFalse(model.isBusy)
+        XCTAssertTrue(model.feedback.isEmpty)
+    }
+
     @MainActor func testApprovedDemoReferenceSurvivesHistoryPruningAndRestart() async throws {
         let (model, clock, defaults) = fixture()
         model.receiveDemo(peer: "p1", name: "小夏", incoming: "这猫把包当窝了")
@@ -378,6 +466,85 @@ private actor ParallelCicadaCloud: CloudServing {
     func decideCicada(_ request: CicadaDecision) async throws -> CicadaSnapshot {
         if request.id == "source-1" { return await withCheckedContinuation { blocked = $0 } }
         return try snapshot(time: 200, firstEditing: true, secondEditing: true)
+    }
+    func status() async throws -> CloudStatus { throw CloudFailure.unavailable }
+    func contacts() async throws -> CloudContacts { throw CloudFailure.unavailable }
+    func saveContacts(selected: [String], revision: String) async throws -> CloudContacts { throw CloudFailure.unavailable }
+    func prompt() async throws -> CloudPrompt { throw CloudFailure.unavailable }
+    func savePrompt(_ text: String, revision: String) async throws -> CloudPrompt { throw CloudFailure.unavailable }
+    func setRunning(_ enabled: Bool) async throws -> CloudStatus { throw CloudFailure.unavailable }
+}
+
+/// Returns a frozen pre-arrival A response after B has already been read and edited.
+/// Legacy mode deliberately uses one wall-clock timestamp for every snapshot.
+private actor ArrivingPeerCloud: CloudServing {
+    nonisolated let baseURL = URL(string: "https://cicada.example.test")!
+    private let sequenced: Bool
+    private var sequence = 0
+    private var first: CicadaCard
+    private var second: CicadaCard?
+    private var feedback: [CicadaFeedback]
+    private var running = true
+    private var counts: [String: Int] = [:]
+    private var blockedDecision: CheckedContinuation<CicadaSnapshot, Never>?
+    private var decisionSnapshot: CicadaSnapshot?
+    private var suspendRead = false
+    private var blockedRead: CheckedContinuation<CicadaSnapshot, Never>?
+    private var readSnapshot: CicadaSnapshot?
+
+    init(sequenced: Bool) {
+        self.sequenced = sequenced
+        first = try! JSONDecoder().decode(CicadaSnapshot.self, from: Data(cicadaWireJSON.utf8)).items[0]
+        feedback = [CicadaFeedback(id: "archive", peer: "p1", tag: "not_me", rewrite: ["旧的本人改稿"],
+                                   scope: "peer", approved: true, createdAt: 90, revision: 1)]
+    }
+    private func snapshot() -> CicadaSnapshot {
+        sequence += 1
+        return CicadaSnapshot(items: second.map { [$0, first] } ?? [first], feedback: feedback,
+                              serverTime: 100, windowSeconds: 3, running: running,
+                              snapshotRevision: sequenced ? sequence : nil)
+    }
+    func hasBlockedDecision() -> Bool { blockedDecision != nil }
+    func decisionCounts() -> [String: Int] { counts }
+    func releaseDecision() {
+        if let value = decisionSnapshot { blockedDecision?.resume(returning: value) }
+        blockedDecision = nil; decisionSnapshot = nil
+    }
+    func introduceSecondPeer() {
+        var card = first; card.id = "source-2"; card.peer = "p2"; card.contactName = "阿晴"
+        card.state = "ready"; card.revision = 1; card.deadline = 103
+        second = card
+        feedback[0].rewrite = ["新的本人改稿"]; feedback[0].revision = 2
+    }
+    func stop() { running = false }
+    func suspendNextRead() { suspendRead = true }
+    func hasBlockedRead() -> Bool { blockedRead != nil }
+    func releaseRead() {
+        if let value = readSnapshot { blockedRead?.resume(returning: value) }
+        blockedRead = nil; readSnapshot = nil
+    }
+    func cicadaSnapshot() async throws -> CicadaSnapshot {
+        let value = snapshot()
+        if suspendRead {
+            suspendRead = false; readSnapshot = value
+            return await withCheckedContinuation { blockedRead = $0 }
+        }
+        return value
+    }
+    func decideCicada(_ request: CicadaDecision) async throws -> CicadaSnapshot {
+        counts[request.id, default: 0] += 1
+        if request.id == first.id {
+            first.state = "editing"; first.revision += 1; first.deadline = nil
+            decisionSnapshot = snapshot()
+            return await withCheckedContinuation { blockedDecision = $0 }
+        }
+        guard second?.id == request.id else { throw CloudFailure.server("cicada_changed") }
+        second?.state = "editing"; second?.revision += 1; second?.deadline = nil
+        return snapshot()
+    }
+    func removeCicadaFeedback(id: String) async throws -> CicadaSnapshot {
+        feedback.removeAll { $0.id == id }
+        return snapshot()
     }
     func status() async throws -> CloudStatus { throw CloudFailure.unavailable }
     func contacts() async throws -> CloudContacts { throw CloudFailure.unavailable }

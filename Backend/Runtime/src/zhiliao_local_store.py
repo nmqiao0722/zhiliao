@@ -44,6 +44,9 @@ class CardStore:
               CREATE TABLE IF NOT EXISTS feedback (
                 id TEXT PRIMARY KEY, peer TEXT NOT NULL, tag TEXT NOT NULL, rewrite TEXT NOT NULL,
                 scope TEXT NOT NULL, approved INTEGER NOT NULL, created REAL NOT NULL, revision INTEGER NOT NULL);
+              CREATE TABLE IF NOT EXISTS snapshot_metadata (
+                name TEXT PRIMARY KEY, value INTEGER NOT NULL);
+              INSERT OR IGNORE INTO snapshot_metadata(name,value) VALUES('revision',0);
             ''')
         self.path.chmod(0o600)
     @contextmanager
@@ -77,13 +80,25 @@ class CardStore:
                 'error':row['error']}
     def snapshot(self, running=False):
         with self.db() as db:
-            rows=db.execute('SELECT * FROM cards ORDER BY created DESC LIMIT 200').fetchall()
-            feedback=db.execute('SELECT * FROM feedback ORDER BY created DESC LIMIT 200').fetchall()
-        return {'items':[self.card(r) for r in reversed(rows)],
+            # Allocate the ordering token under the same lock as the rows. Wall
+            # time can tie or move backwards; a delayed response cannot be used
+            # to erase a newer peer's candidates or resurrect removed feedback.
+            db.execute("UPDATE snapshot_metadata SET value=value+1 WHERE name='revision'")
+            revision=db.execute("SELECT value FROM snapshot_metadata WHERE name='revision'").fetchone()[0]
+            active=db.execute("SELECT rowid AS row_sequence,* FROM cards WHERE state NOT IN ('sent','cancelled','error') ORDER BY created,rowid LIMIT 2001").fetchall()
+            if len(active)>2000:
+                raise LocalError('cicada_snapshot_capacity')
+            recent=db.execute("SELECT rowid AS row_sequence,* FROM cards WHERE state IN ('sent','cancelled','error') ORDER BY created DESC,rowid DESC LIMIT 200").fetchall()
+            # Never evict an older held card just because other peers keep
+            # arriving. The client treats a snapshot as the complete active set.
+            rows=sorted(active+recent,key=lambda row:(row['created'],row['row_sequence']))
+            feedback=db.execute('SELECT * FROM feedback ORDER BY created DESC,rowid DESC LIMIT 200').fetchall()
+            server_time=self.clock()
+        return {'items':[self.card(r) for r in rows],
                 'feedback':[{'id':r['id'],'peer':r['peer'],'tag':r['tag'],'rewrite':json.loads(r['rewrite']),
                              'scope':r['scope'],'approved':bool(r['approved']),'created_at':r['created'],
                              'revision':r['revision']} for r in reversed(feedback)],
-                'server_time':self.clock(),'window_seconds':3,'running':running}
+                'server_time':server_time,'snapshot_revision':revision,'window_seconds':3,'running':running}
     def decide(self, body, *, running):
         if not running: raise LocalError('cicada_stopped')
         if not isinstance(body,dict) or type(body.get('revision')) is not int:

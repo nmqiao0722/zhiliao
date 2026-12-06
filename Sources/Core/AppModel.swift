@@ -31,6 +31,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var localCode: String?
     @Published private(set) var localProgress: [ServiceProgress] = []
     @Published private(set) var filehelperVerifiedAt: Date?
+    @Published private(set) var localReadiness = LocalRuntimeReadiness(checks: [])
     @Published private var cloudReplyCount = 0
 
     var selectedCount: Int { contacts.filter(\.isSelected).count }
@@ -54,6 +55,7 @@ final class AppModel: ObservableObject {
     private let tokenStore: any CloudTokenStoring
     private let makeClient: @Sendable (String, String) throws -> any CloudServing
     private let makeLocalClient: @Sendable () throws -> any CloudServing
+    private let inspectLocal: @Sendable () -> LocalRuntimeReadiness
     private var cloudClient: (any CloudServing)?
     private var contactsRevision = ""
     private var promptRevision = ""
@@ -68,12 +70,15 @@ final class AppModel: ObservableObject {
          tokenStore: any CloudTokenStoring = KeychainTokenStore(),
          cicada: CicadaModel? = nil,
          makeClient: @escaping @Sendable (String, String) throws -> any CloudServing = { try CloudClient(url: $0, token: $1) },
-         makeLocalClient: @escaping @Sendable () throws -> any CloudServing = { try LocalWeChatClient() }) {
+         makeLocalClient: @escaping @Sendable () throws -> any CloudServing = { try LocalWeChatClient() },
+         inspectLocal: @escaping @Sendable () -> LocalRuntimeReadiness = { .inspect() }) {
         self.defaults = defaults
         self.cicada = cicada ?? CicadaModel(defaults: defaults)
         self.tokenStore = tokenStore
         self.makeClient = makeClient
         self.makeLocalClient = makeLocalClient
+        self.inspectLocal = inspectLocal
+        self.localReadiness = inspectLocal()
         restoreDemo()
         if let value = defaults.string(forKey: Self.storagePrefix + "navigation"), let section = AppSection(rawValue: value) {
             selectedSection = section
@@ -155,6 +160,13 @@ final class AppModel: ObservableObject {
                         from: person.id, clearComposer: false)
         }
         notice = running ? "已加入所选联系人的模拟来信，回复会分别生成。" : "已加入模拟来信；当前演示未运行。"
+    }
+
+    func startPairDemo() {
+        guard demoVisible else { notice = "请先回到离线演示，再体验模拟来信。"; return }
+        if !running { toggleRunning() }
+        guard running else { return }
+        cicada.simulate()
     }
 
     func setSelected(_ id: String, _ selected: Bool) {
@@ -311,6 +323,9 @@ final class AppModel: ObservableObject {
         epoch = UUID()
         cancelDemoReplies()
         isBusy = false
+        localConnectionAttempted = false
+        localCode = nil
+        localProgress = []
         connectionLabel = "离线演示"
         serverURL = ""
         running = false
@@ -327,6 +342,7 @@ final class AppModel: ObservableObject {
         guard !cloudConnected else { notice = "请先断开当前云端，再连接另一个服务。"; return }
         cancelDemoReplies()
         running = false
+        cicada.sync(running: false, contacts: contacts)
         let operationEpoch = UUID()
         epoch = operationEpoch
         isBusy = true
@@ -375,11 +391,18 @@ final class AppModel: ObservableObject {
             else { notice = "请先断开当前云端连接，再连接本机微信。" }
             return
         }
+        refreshLocalReadiness()
+        guard localReadiness.canConnect else {
+            localCode = localReadiness.diagnosticCode
+            notice = localReadiness.detail
+            return
+        }
         if !localConnectionAttempted { persistDemo() }
         localConnectionAttempted = true
         cancelDemoReplies()
         running = false
         starting = false
+        cicada.sync(running: false, contacts: contacts)
         contacts = []; messages = []; drafts = [:]
         let operationEpoch = UUID()
         epoch = operationEpoch
@@ -392,8 +415,10 @@ final class AppModel: ObservableObject {
             let client = try makeLocalClient()
             candidate = client
             let status = try await client.status()
+            guard epoch == operationEpoch else { (client as? LocalWeChatClient)?.close(); return }
             guard status.mode == "local_wechat" else { throw CloudFailure.invalidResponse }
             let remotePrompt = try await client.prompt()
+            guard epoch == operationEpoch else { (client as? LocalWeChatClient)?.close(); return }
             let remoteContacts = status.bound ? try await client.contacts() : nil
             guard epoch == operationEpoch else { (client as? LocalWeChatClient)?.close(); return }
             cloudClient = client
@@ -412,8 +437,32 @@ final class AppModel: ObservableObject {
             (candidate as? LocalWeChatClient)?.close()
             guard epoch == operationEpoch else { return }
             connectionLabel = "本机微信连接未完成"
+            localCode = (error as? CloudFailure).flatMap {
+                if case .server(let code) = $0 { return code }; return nil
+            }
             notice = Self.friendly(error)
         }
+    }
+
+    func refreshLocalReadiness() {
+        localReadiness = inspectLocal()
+    }
+
+    /// Recover only this UI's offline session; a failed local attempt never
+    /// acquired a cloud token, so returning must not touch the Keychain.
+    func returnToDemo() {
+        guard !cloudConnected else { notice = "请先暂停并断开当前连接，再回到演示。"; return }
+        guard !isBusy || localConnectionAttempted else { return }
+        epoch = UUID()
+        localStatusTask?.cancel(); localStatusTask = nil
+        localConnectionAttempted = false
+        localCode = nil; localProgress = []; filehelperVerifiedAt = nil
+        localConnected = false; starting = false; running = false; isBusy = false
+        connectionLabel = "离线演示"; serverURL = ""
+        restoreDemo()
+        cicada.useDemo()
+        cicada.sync(running: false, contacts: contacts)
+        notice = "已回到离线演示，之前保存的提示词和草稿仍保留。"
     }
 
     private func startLocalStatusPolling(_ client: any CloudServing, epoch operationEpoch: UUID) {

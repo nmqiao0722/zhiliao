@@ -157,7 +157,7 @@ struct MainWorkspaceView: View {
                     Circle().fill(app.running ? Color.green.opacity(0.8) : PetTheme.muted).frame(width: 5, height: 5)
                     Text(app.sourceLabel).font(.system(size: 10))
                     Spacer()
-                    Text("R15").font(.system(size: 10, design: .monospaced))
+                    Text("v0.2").font(.system(size: 10, design: .monospaced))
                 }.foregroundStyle(PetTheme.muted)
             }.padding(17).background(.white.opacity(0.025), in: RoundedRectangle(cornerRadius: 12))
                 .padding(12)
@@ -171,11 +171,19 @@ struct MainWorkspaceView: View {
                 Text(navigation.selection.subtitle).font(.system(size: 12)).foregroundStyle(PetTheme.muted)
             }
             Spacer(minLength: 12)
-            HStack(spacing: 6) {
-                Circle().fill(app.cloudConnected ? Color.green.opacity(0.8) : PetTheme.gold).frame(width: 5, height: 5)
-                Text(app.connectionLabel).font(.system(size: 10, weight: .medium))
-            }.foregroundStyle(PetTheme.muted).padding(.horizontal, 10).padding(.vertical, 7)
-                .background(.white.opacity(0.035), in: Capsule())
+            VStack(alignment: .trailing, spacing: 8) {
+                HStack(spacing: 6) {
+                    Circle().fill(app.cloudConnected ? Color.green.opacity(0.8) : PetTheme.gold).frame(width: 5, height: 5)
+                    Text(app.connectionLabel).font(.system(size: 10, weight: .medium))
+                }.foregroundStyle(PetTheme.muted).padding(.horizontal, 10).padding(.vertical, 7)
+                    .background(.white.opacity(0.035), in: Capsule())
+                Button { app.toggleRunning() } label: {
+                    Label(app.actionTitle, systemImage: app.running ? "pause.fill" : "play.fill")
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(background)
+                        .padding(.horizontal, 15).padding(.vertical, 9)
+                        .background(PetTheme.gold, in: RoundedRectangle(cornerRadius: 8))
+                }.disabled(app.isBusy).accessibilityIdentifier("global-toggle-running")
+            }
         }.padding(.horizontal, 27).padding(.top, 29).padding(.bottom, 23)
     }
 
@@ -207,7 +215,7 @@ struct MainWorkspaceView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 7) {
                             Circle().fill(app.running ? Color.green : PetTheme.gold.opacity(0.7)).frame(width: 6, height: 6)
-                            Text(app.starting ? "正在核对微信收发" : (app.running ? "智了正在陪你回复" : (app.localConnected ? "微信已连接，等待启动" : "连接你的真实微信")))
+                            Text(app.starting ? "正在核对微信收发" : (app.running ? "智了正在陪你回复" : (app.localConnected ? "微信已连接，等待启动" : (app.demoVisible ? "先体验智了与春秋蝉" : "连接你的真实微信"))))
                                 .font(.system(size: 12, weight: .medium)).foregroundStyle(PetTheme.gold)
                         }
                         Text(app.running ? "留一点时间，选一句像你的。" : "你的语气，你来做主。")
@@ -224,8 +232,8 @@ struct MainWorkspaceView: View {
                                     .foregroundStyle(background).background(PetTheme.gold, in: RoundedRectangle(cornerRadius: 8))
                             }.disabled(app.isBusy).accessibilityIdentifier("main-toggle-running")
                             if app.demoVisible {
-                                Button { app.cicada.simulate() } label: {
-                                    Label("模拟两人来信", systemImage: "bubble.left.and.bubble.right")
+                                Button { app.startPairDemo() } label: {
+                                    Label("体验两人来信", systemImage: "bubble.left.and.bubble.right")
                                         .font(.system(size: 12)).padding(.horizontal, 13).padding(.vertical, 10)
                                         .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
                                 }.accessibilityIdentifier("main-simulate-pair")
@@ -258,7 +266,7 @@ struct MainWorkspaceView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 Image(systemName: "text.bubble").font(.system(size: 24)).foregroundStyle(PetTheme.gold.opacity(0.7))
                                 Text("安静等一条来信").font(.system(size: 13))
-                                Text(app.demoVisible ? "开始演示后，点“模拟两人来信”体验完整回复流程。" : "收到勾选好友的新消息后，候选会同时出现在这里和桌面气泡。")
+                                Text(app.demoVisible ? "点“体验两人来信”，直接查看候选与分条回复。" : "收到勾选好友的新消息后，候选会同时出现在这里和桌面气泡。")
                                     .font(.system(size: 11)).foregroundStyle(PetTheme.muted).lineSpacing(3)
                             }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 11)
                         } else {

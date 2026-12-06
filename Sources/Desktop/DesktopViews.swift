@@ -163,7 +163,7 @@ struct DesktopReplyView: View {
                 }.disabled(app.isBusy)
                 Spacer()
                 if app.demoVisible {
-                    Button("两人来信") { selectSection(0); model.simulate() }.disabled(!app.running)
+                    Button("两人来信") { selectSection(0); app.startPairDemo() }
                 } else {
                     Button("刷新") { Task { await app.refreshCloud(); await model.refresh() } }
                 }
@@ -177,12 +177,13 @@ struct DesktopReplyView: View {
         .overlay(RoundedRectangle(cornerRadius: 22).stroke(PetTheme.gold.opacity(0.35), lineWidth: 1))
         .padding(6)
         .preferredColorScheme(.dark)
-        .onAppear { if let initialSection { section = initialSection } }
+        .onAppear {
+            if let initialSection { section = initialSection }
+            workspace.reconcile(cards: model.cards)
+        }
         .onChange(of: initialSection) { _, value in if let value { section = value } }
         .onChange(of: model.cards) { _, cards in
-            if let id = editingID, !cards.contains(where: { $0.id == id && $0.state == "editing" }) {
-                editingID = nil
-            }
+            workspace.reconcile(cards: cards)
         }
     }
 
@@ -274,6 +275,10 @@ struct DesktopReplyView: View {
                 .accessibilityLabel("编辑回复，每行一条")
             Text("每行一条，最多三条。收起气泡也不会恢复倒计时。")
                 .font(.caption).foregroundStyle(PetTheme.muted)
+            if app.demoVisible {
+                Text("演示改稿自动保存在本机，重开后可点“继续编辑”找回。")
+                    .font(.caption2).foregroundStyle(PetTheme.muted)
+            }
             HStack {
                 Button("这条不发") { Task { await model.cancel(cardID: card.id); editingID = nil } }
                 Spacer()
@@ -346,9 +351,9 @@ struct DesktopReplyView: View {
                     Text(verifiedAt, style: .time).monospacedDigit()
                 }.font(.caption).foregroundStyle(.green)
             }
-            Text("微信需保持登录，Mac 需开机。启动后只处理勾选好友的新私聊；已读和免打扰不影响回复。")
-                .font(.caption).foregroundStyle(PetTheme.muted)
             if app.localConnected {
+                Text("微信需保持登录，Mac 需开机。启动后只处理勾选好友的新私聊；已读和免打扰不影响回复。")
+                    .font(.caption).foregroundStyle(PetTheme.muted)
                 HStack {
                     Button("刷新微信状态") { Task { await app.refreshCloud() } }
                     Spacer()
@@ -362,11 +367,12 @@ struct DesktopReplyView: View {
                 Button("断开本机微信") { app.disconnect() }
                     .disabled(app.isBusy || app.running || app.starting)
             } else if !app.cloudConnected {
-                Button(app.isBusy ? "正在连接微信…" : "连接本机微信") { Task { await app.connectLocal() } }
-                    .disabled(app.isBusy).foregroundStyle(PetTheme.gold)
+                LocalConnectionSetupView(app: app, showDemo: { selectSection(0) })
             }
-            Link("打开辅助功能设置", destination: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-                .font(.caption).foregroundStyle(PetTheme.gold)
+            if app.localConnected || app.localReadiness.canConnect {
+                Link("打开辅助功能设置", destination: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+                    .font(.caption).foregroundStyle(PetTheme.gold)
+            }
             if let code = app.localCode, !code.isEmpty {
                 Text("诊断编号：\(code)").font(.caption2).foregroundStyle(PetTheme.muted).textSelection(.enabled)
             }

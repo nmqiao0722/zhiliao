@@ -25,6 +25,16 @@
 
 Zhiliao is a native macOS reply workspace with a floating cicada companion. The public demo uses synthetic conversations and does not access WeChat or send messages. Real WeChat integration remains experimental and requires a running Mac, local configuration, and explicit permissions.
 
+## v0.2 更新
+
+- **多人候选继续刷新**：一位联系人的请求变慢时，其他人的新候选和操作继续进行；旧响应无法覆盖新状态。
+- **暂停改稿不丢**：演示改稿会在本机保存，退出重开后可继续编辑，恢复后保持暂停；真实连接的改稿仅保留在当前会话中。
+- **未处理候选一直可见**：新的已完成记录不会挤掉较早暂停编辑的候选。
+- **启动入口常驻**：每个页面都能开始或暂停；“体验两人来信”可以一步进入演示。
+- **连接准备有说明**：连接前先检查本机组件，缺组件时保留演示；失败或取消后可找回原来的演示提示词与草稿。
+
+详见[更新记录](CHANGELOG.md)和[验证记录](docs/verification.md)。
+
 ## 可以体验什么
 
 | 功能 | 交互方式 |

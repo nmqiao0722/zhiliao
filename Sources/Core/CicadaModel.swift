@@ -57,7 +57,11 @@ struct CicadaSnapshot: Codable, Equatable, Sendable {
     var serverTime: TimeInterval
     var windowSeconds: Int
     var running: Bool
-    enum CodingKeys: String, CodingKey { case items, feedback, running; case serverTime = "server_time", windowSeconds = "window_seconds" }
+    var snapshotRevision: Int? = nil
+    enum CodingKeys: String, CodingKey {
+        case items, feedback, running
+        case serverTime = "server_time", windowSeconds = "window_seconds", snapshotRevision = "snapshot_revision"
+    }
 }
 
 struct CicadaDecision: Encodable, Sendable {
@@ -107,8 +111,9 @@ final class CicadaModel: ObservableObject {
     private var session = UUID()
     private var serverOffset: TimeInterval = 0
     private var refreshing = false
-    private var changeGeneration = 0
     private var latestServerTime: TimeInterval = -.infinity
+    private var latestSnapshotRevision: Int?
+    private var removedFeedbackAt: [String: TimeInterval] = [:]
     private let storageKey = "cn.zhiliao.public.preview.cicada-demo"
 
     init(defaults: UserDefaults = .standard, now: @escaping () -> TimeInterval = { Date().timeIntervalSince1970 }, automatic: Bool = true) {
@@ -132,9 +137,10 @@ final class CicadaModel: ObservableObject {
     }
 
     func useCloud(_ client: any CloudServing, running: Bool, local: Bool = false) {
-        persist(); session = UUID(); refreshing = false; changeGeneration += 1; timer?.cancel(); timer = nil; poller?.cancel()
+        persist(); session = UUID(); refreshing = false; timer?.cancel(); timer = nil; poller?.cancel()
         self.client = client; isDemo = false; isLocal = local; self.running = running
-        cards = []; feedback = []; serverOffset = 0; latestServerTime = -.infinity; notice = nil; isBusy = false; busyCardIDs = []
+        cards = []; feedback = []; serverOffset = 0; latestServerTime = -.infinity; latestSnapshotRevision = nil
+        removedFeedbackAt = [:]; notice = nil; isBusy = false; busyCardIDs = []
         guard automatic else { return }
         let epoch = session
         poller = Task { @MainActor [weak self] in
@@ -148,8 +154,9 @@ final class CicadaModel: ObservableObject {
     }
 
     func useDemo() {
-        session = UUID(); refreshing = false; changeGeneration += 1; poller?.cancel(); poller = nil; timer?.cancel(); timer = nil
-        client = nil; isDemo = true; isLocal = false; running = false; isBusy = false; busyCardIDs = []; latestServerTime = -.infinity; serverOffset = 0; notice = nil
+        session = UUID(); refreshing = false; poller?.cancel(); poller = nil; timer?.cancel(); timer = nil
+        client = nil; isDemo = true; isLocal = false; running = false; isBusy = false; busyCardIDs = []
+        latestServerTime = -.infinity; latestSnapshotRevision = nil; removedFeedbackAt = [:]; serverOffset = 0; notice = nil
         restore()
     }
 
@@ -170,7 +177,7 @@ final class CicadaModel: ObservableObject {
             onDemoIncoming?(person.id, input)
             receiveDemo(peer: person.id, name: person.name, incoming: input)
         }
-        notice = "两位联系人的候选已分别入队，不操作将默认发送"
+        notice = "\(selected.count) 位联系人的候选已分别入队，不操作将默认发送"
     }
 
     /// Preset generation is deterministic and is never called a DeepSeek result.
@@ -265,7 +272,8 @@ final class CicadaModel: ObservableObject {
         do {
             let value = try await client.saveCicadaFeedback(CicadaFeedbackRequest(id: card.id, revision: card.revision, tag: tag, rewrite: rewrite, scope: scope, approved: true))
             guard session == epoch else { return false }
-            try apply(value); notice = rewrite.isEmpty ? "语气问题已记录" : "确认改稿已保存，后续生成会按范围参考"; return true
+            try apply(value, savedFeedbackID: card.id)
+            notice = rewrite.isEmpty ? "语气问题已记录" : "确认改稿已保存，后续生成会按范围参考"; return true
         } catch { if session == epoch { notice = Self.friendly(error) }; return false }
     }
 
@@ -278,20 +286,28 @@ final class CicadaModel: ObservableObject {
         do {
             let value = try await client.removeCicadaFeedback(id: id)
             guard session == epoch else { return false }
-            try apply(value); notice = "已撤回这条语气参考，后续生成不再使用"; return true
+            try apply(value)
+            if value.snapshotRevision == nil && latestSnapshotRevision == nil {
+                // Older cloud services can return identical wall-clock timestamps.
+                // A confirmed deletion must survive an earlier in-flight GET.
+                removedFeedbackAt[id] = max(latestServerTime, value.serverTime)
+                feedback.removeAll { $0.id == id }
+            }
+            notice = "已撤回这条语气参考，后续生成不再使用"; return true
         } catch { if session == epoch { notice = Self.friendly(error) }; return false }
     }
 
     func refresh() async {
-        guard !isDemo, let client, !isBusy, !refreshing else { return }
-        let epoch = session; let generation = changeGeneration; refreshing = true
+        // A slow decision for one card must not hide another peer's new arrivals.
+        guard !isDemo, let client, !refreshing else { return }
+        let epoch = session; refreshing = true
         defer { if session == epoch { refreshing = false } }
         do {
             let value = try await client.cicadaSnapshot()
-            guard session == epoch, generation == changeGeneration else { return }
+            guard session == epoch else { return }
             try apply(value)
         } catch {
-            if session == epoch, generation == changeGeneration { notice = Self.friendly(error) }
+            if session == epoch { notice = Self.friendly(error) }
         }
     }
 
@@ -306,28 +322,65 @@ final class CicadaModel: ObservableObject {
         } catch { if session == epoch { notice = Self.friendly(error) }; return false }
     }
 
-    private func apply(_ value: CicadaSnapshot) throws {
+    private func apply(_ value: CicadaSnapshot, savedFeedbackID: String? = nil) throws {
         guard value.windowSeconds == 3, value.serverTime.isFinite,
               value.items.count <= 2200, Set(value.items.map(\.id)).count == value.items.count,
               value.items.allSatisfy({ !$0.id.isEmpty && !$0.peer.isEmpty && $0.revision > 0 &&
                   ["ready", "editing", "submitting", "sent", "cancelled", "error", "paused"].contains($0.state) &&
                   $0.candidates.count <= 3 && $0.candidates.allSatisfy({ Self.validMessages($0.messages) != nil }) &&
                   ($0.deadline == nil || $0.deadline!.isFinite) }),
-              value.feedback.count <= 1000 else { throw CloudFailure.invalidResponse }
-        // A response created before a concurrent action cannot roll back its result.
-        guard value.serverTime >= latestServerTime else { return }
+              value.feedback.count <= 1000, Set(value.feedback.map(\.id)).count == value.feedback.count,
+              value.feedback.allSatisfy({ !$0.id.isEmpty && !$0.peer.isEmpty && $0.revision > 0 && $0.createdAt.isFinite }),
+              value.snapshotRevision == nil || value.snapshotRevision! > 0 else { throw CloudFailure.invalidResponse }
+        let newer: Bool
+        if let revision = value.snapshotRevision {
+            // Native snapshots allocate this sequence while holding the read transaction.
+            // Wall clocks, response arrival order and unrelated UI actions are not a revision.
+            if let previous = latestSnapshotRevision, revision <= previous { return }
+            latestSnapshotRevision = revision
+            newer = true
+        } else {
+            // Never downgrade a sequenced session to an unsequenced delayed response.
+            guard latestSnapshotRevision == nil, value.serverTime >= latestServerTime else { return }
+            newer = value.serverTime > latestServerTime
+        }
         latestServerTime = value.serverTime
+        if let savedFeedbackID, value.feedback.contains(where: { $0.id == savedFeedbackID }) {
+            removedFeedbackAt.removeValue(forKey: savedFeedbackID)
+        }
         let previous = Dictionary(uniqueKeysWithValues: cards.map { ($0.id, $0) })
-        cards = value.items.reversed().map { incoming in
-            if let current = previous[incoming.id], current.revision > incoming.revision { return current }
+        // The native store is chronological; the cloud endpoint is newest first.
+        let incomingCards = isLocal ? value.items : Array(value.items.reversed())
+        let mergedCards = incomingCards.map { incoming in
+            if let current = previous[incoming.id], current.revision >= incoming.revision { return current }
             return incoming
         }
-        feedback = Array(value.feedback.reversed())
-        running = value.running; serverOffset = value.serverTime - now()
-        onCloudRunning?(value.running)
+        let previousFeedback = Dictionary(uniqueKeysWithValues: feedback.map { ($0.id, $0) })
+        let incomingFeedback = (isLocal ? value.feedback : Array(value.feedback.reversed())).filter {
+            guard let removedAt = removedFeedbackAt[$0.id] else { return true }
+            return value.serverTime > removedAt
+        }
+        let mergedFeedback = incomingFeedback.map { incoming in
+            if let current = previousFeedback[incoming.id], current.revision >= incoming.revision { return current }
+            return incoming
+        }
+        if newer {
+            cards = mergedCards; feedback = mergedFeedback
+            running = value.running; serverOffset = value.serverTime - now()
+            removedFeedbackAt = removedFeedbackAt.filter { $0.value >= value.serverTime }
+        } else {
+            // Equal legacy timestamps cannot prove that missing rows were removed.
+            // Keep newer peers/feedback, while a stopped observation still fails closed.
+            let updates = Dictionary(uniqueKeysWithValues: mergedCards.map { ($0.id, $0) })
+            cards = cards.map { updates[$0.id] ?? $0 } + mergedCards.filter { previous[$0.id] == nil }
+            let feedbackUpdates = Dictionary(uniqueKeysWithValues: mergedFeedback.map { ($0.id, $0) })
+            feedback = feedback.map { feedbackUpdates[$0.id] ?? $0 } + mergedFeedback.filter { previousFeedback[$0.id] == nil }
+            running = running && value.running
+        }
+        onCloudRunning?(running)
     }
 
-    private func beginMutation(_ id: String) { changeGeneration += 1; busyCardIDs.insert(id); isBusy = true }
+    private func beginMutation(_ id: String) { busyCardIDs.insert(id); isBusy = true }
     private func endMutation(_ id: String) { busyCardIDs.remove(id); isBusy = !busyCardIDs.isEmpty }
 
     private func current(_ id: String) -> CicadaCard? { cards.first { $0.id == id } }

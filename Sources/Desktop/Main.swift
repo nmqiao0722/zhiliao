@@ -51,8 +51,8 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
             self.observedActiveIDs = current
             if self.presence.enabled && !incoming.isEmpty { self.windows.showReply() }
         }.store(in: &subscriptions)
-        app.$cloudConnected.dropFirst().removeDuplicates().sink { [weak self] _ in
-            self?.replyUI.clearSession()
+        app.$cloudConnected.dropFirst().removeDuplicates().sink { [weak self] connected in
+            self?.replyUI.useDemo(!connected)
         }.store(in: &subscriptions)
         // The public preview starts offline. Connecting a real account must be
         // an explicit action; a fresh launch never imports a profile or reads keys.
