@@ -7,6 +7,7 @@ struct ZhiliaoMobileApp: App {
     @StateObject private var workspace: ReplyWorkspace
     @StateObject private var promptDraft: MobilePromptDraft
     @StateObject private var draftRevisions: MobileDraftRevisions
+    @StateObject private var guide: FirstRunGuide
 
     init() {
         let defaults = UserDefaults.standard
@@ -22,10 +23,11 @@ struct ZhiliaoMobileApp: App {
         let testCicada = ProcessInfo.processInfo.arguments.contains("--ui-testing")
             ? CicadaModel(defaults: defaults, now: { 100 }, automatic: false) : nil
         _model = StateObject(wrappedValue: AppModel(defaults: defaults,
-            tokenStore: KeychainTokenStore(service: "com.zhiliao.mobile.preview.v03.control"), cicada: testCicada))
+            tokenStore: KeychainTokenStore(service: "com.zhiliao.mobile.preview.v04.control"), cicada: testCicada))
         _workspace = StateObject(wrappedValue: ReplyWorkspace(defaults: defaults))
         _promptDraft = StateObject(wrappedValue: MobilePromptDraft(defaults: defaults))
         _draftRevisions = StateObject(wrappedValue: MobileDraftRevisions(defaults: defaults))
+        _guide = StateObject(wrappedValue: FirstRunGuide(defaults: defaults))
     }
 
     var body: some Scene {
@@ -36,6 +38,7 @@ struct ZhiliaoMobileApp: App {
                 .environmentObject(workspace)
                 .environmentObject(promptDraft)
                 .environmentObject(draftRevisions)
+                .environmentObject(guide)
                 .preferredColorScheme(.dark)
                 .tint(MobileTheme.gold)
                 .onChange(of: scenePhase) { _, phase in

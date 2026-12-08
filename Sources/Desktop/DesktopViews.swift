@@ -376,10 +376,10 @@ struct DesktopReplyView: View {
 
     private var settingsPane: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("主界面与桌宠共用一个智了").font(.headline)
-            Text("拖动知了调整位置，右上角关闭只收起气泡。主界面可以显示或隐藏桌宠，退出智了会一起关闭。")
+            Text("桌宠").font(.headline)
+            Text("可拖动知了调整位置，退出智了会一起关闭。")
                 .font(.caption).foregroundStyle(PetTheme.muted)
-            Toggle("安静陪伴，减少翅膀与摇摆", isOn: $pet.quietMotion)
+            Toggle("安静模式", isOn: $pet.quietMotion)
                 .font(.caption).accessibilityIdentifier("pet-quiet-mode")
             Button("找回春秋蝉") { pet.findPet() }
                 .font(.caption).foregroundStyle(PetTheme.gold)
@@ -416,14 +416,18 @@ struct DesktopReplyView: View {
                 Link("打开辅助功能设置", destination: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
                     .font(.caption).foregroundStyle(PetTheme.gold)
             }
-            if let code = app.localCode, !code.isEmpty {
-                Text("诊断编号：\(code)").font(.caption2).foregroundStyle(PetTheme.muted).textSelection(.enabled)
-            }
-            ForEach(Array(app.localProgress.enumerated()), id: \.offset) { _, row in
-                HStack(alignment: .top, spacing: 8) {
-                    Text(Date(timeIntervalSince1970: row.time), style: .time).monospacedDigit()
-                    Text(row.message).fixedSize(horizontal: false, vertical: true)
-                }.font(.caption2).foregroundStyle(PetTheme.muted)
+            if app.localCode?.isEmpty == false || !app.localProgress.isEmpty {
+                DisclosureGroup("连接详情") {
+                    if let code = app.localCode, !code.isEmpty {
+                        Text("诊断编号：\(code)").font(.caption2).foregroundStyle(PetTheme.muted).textSelection(.enabled)
+                    }
+                    ForEach(Array(app.localProgress.enumerated()), id: \.offset) { _, row in
+                        HStack(alignment: .top, spacing: 8) {
+                            Text(Date(timeIntervalSince1970: row.time), style: .time).monospacedDigit()
+                            Text(row.message).fixedSize(horizontal: false, vertical: true)
+                        }.font(.caption2).foregroundStyle(PetTheme.muted)
+                    }
+                }
             }
             DisclosureGroup("可选：云端服务") {
               if !app.cloudConnected {

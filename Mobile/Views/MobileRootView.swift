@@ -16,9 +16,10 @@ struct MobileRootView: View {
     @EnvironmentObject private var cicada: CicadaModel
     @EnvironmentObject private var workspace: ReplyWorkspace
     @EnvironmentObject private var draftRevisions: MobileDraftRevisions
+    @EnvironmentObject private var guide: FirstRunGuide
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    @SceneStorage("mobile.v03.section") private var selectedRaw = MobileSection.home.rawValue
+    @SceneStorage("mobile.v04.section") private var selectedRaw = MobileSection.home.rawValue
     private var selection: Binding<MobileSection> {
         Binding(get: { MobileSection(rawValue: selectedRaw) ?? .home }, set: {
             recordMobileUITestEvent("navigation=\($0.rawValue)")
@@ -26,7 +27,48 @@ struct MobileRootView: View {
         })
     }
     private var isWide: Bool { sizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad }
+    private var showsGuide: Bool {
+        guide.isPresented && workspace.editingID == nil && workspace.feedbackID == nil
+    }
     var body: some View {
+        ZStack {
+            shell
+                .allowsHitTesting(!showsGuide)
+                .accessibilityHidden(showsGuide)
+            if showsGuide {
+                MobileGuideView(
+                    onDemo: {
+                        guard model.isDemo && !model.isBusy else { return }
+                        guide.complete()
+                        model.startPairDemo()
+                        selection.wrappedValue = .review
+                    },
+                    onSetup: { guide.complete(); selection.wrappedValue = .settings },
+                    onFinish: { guide.complete(); selection.wrappedValue = .home }
+                )
+                .zIndex(1)
+            }
+        }
+        .background(MobileTheme.background)
+        .onAppear {
+            recordMobileUITestEvent("root=\(selectedRaw)")
+            reconcileMobileDrafts(model: model, workspace: workspace, revisions: draftRevisions)
+        }
+        .onChange(of: cicada.cards) { _, _ in
+            reconcileMobileDrafts(model: model, workspace: workspace, revisions: draftRevisions)
+        }
+        .onChange(of: cicada.feedback) { _, _ in
+            reconcileMobileDrafts(model: model, workspace: workspace, revisions: draftRevisions)
+        }
+        .sheet(isPresented: Binding(get: { workspace.editingID != nil }, set: { if !$0 { workspace.cancelPendingEditingRequest(); workspace.editingID = nil } })) {
+            MobileReplyEditor().presentationDetents([.large])
+        }
+        .sheet(isPresented: Binding(get: { workspace.feedbackID != nil }, set: { if !$0 { workspace.clearFeedback() } })) {
+            MobileFeedbackEditor().presentationDetents([.large])
+        }
+    }
+
+    private var shell: some View {
         Group {
             if isWide {
                 NavigationSplitView(columnVisibility: $columnVisibility) {
@@ -43,10 +85,6 @@ struct MobileRootView: View {
                     }
                     .navigationTitle("智了")
                     .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 300)
-                    .safeAreaInset(edge: .bottom) {
-                        Text("你的语气，慢慢长成。")
-                            .font(.caption).foregroundStyle(MobileTheme.muted).padding(22)
-                    }
                 } detail: { NavigationStack { destination(selection.wrappedValue) } }
                 .navigationSplitViewStyle(.balanced)
             } else {
@@ -60,16 +98,6 @@ struct MobileRootView: View {
             }
         }
         .background(MobileTheme.background)
-        .onAppear {
-            recordMobileUITestEvent("root=\(selectedRaw)")
-            reconcileMobileDrafts(model: model, workspace: workspace, revisions: draftRevisions)
-        }
-        .onChange(of: cicada.cards) { _, _ in
-            reconcileMobileDrafts(model: model, workspace: workspace, revisions: draftRevisions)
-        }
-        .onChange(of: cicada.feedback) { _, _ in
-            reconcileMobileDrafts(model: model, workspace: workspace, revisions: draftRevisions)
-        }
         .overlay(alignment: .top) {
             if let notice = cicada.notice ?? model.notice {
                 HStack(alignment: .top) {
@@ -89,16 +117,10 @@ struct MobileRootView: View {
                 }
             }
         }
-        .sheet(isPresented: Binding(get: { workspace.editingID != nil }, set: { if !$0 { workspace.cancelPendingEditingRequest(); workspace.editingID = nil } })) {
-            MobileReplyEditor().presentationDetents([.large])
-        }
-        .sheet(isPresented: Binding(get: { workspace.feedbackID != nil }, set: { if !$0 { workspace.clearFeedback() } })) {
-            MobileFeedbackEditor().presentationDetents([.large])
-        }
     }
     @ViewBuilder private func destination(_ section: MobileSection) -> some View {
         switch section {
-        case .home: MobileHomeView(openReview: { selection.wrappedValue = .review })
+        case .home: MobileHomeView(openReview: { selection.wrappedValue = .review }, openChats: { selection.wrappedValue = .chats })
         case .chats: MobileChatsView(openReview: { selection.wrappedValue = .review })
         case .review: MobileReviewView()
         case .growth: MobileGrowthView()
@@ -111,71 +133,80 @@ struct MobileHomeView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var cicada: CicadaModel
     let openReview: () -> Void
+    let openChats: () -> Void
+    private var latestPending: CicadaCard? {
+        cicada.cards.reversed().first { ["ready", "editing", "paused", "submitting"].contains($0.state) }
+    }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                HStack {
-                    Label(model.isDemo ? "离线演示" : "远程服务", systemImage: model.isDemo ? "circle.dotted" : "network")
-                        .font(.caption.weight(.medium)).foregroundStyle(MobileTheme.gold)
-                    Spacer()
-                    Text("v0.3 · 原生移动端").font(.caption2).foregroundStyle(MobileTheme.muted)
-                }
-                VStack(spacing: 8) {
-                    MobilePetView()
-                    Text("慢慢熟悉，越来越像你。")
-                        .font(.system(.title2, design: .rounded, weight: .semibold))
-                    Text(model.running ? "智了正在守候新的来信" : "留一点时间，给自己的语气")
-                        .font(.subheadline).foregroundStyle(MobileTheme.muted)
-                }.frame(maxWidth: .infinity).padding(.vertical, 12)
-                HStack(spacing: 12) {
-                    metric("待处理", value: cicada.pendingCount, symbol: "tray")
-                    metric("已选联系人", value: model.selectedCount, symbol: "person.2")
-                    metric("语气参考", value: cicada.approvedExampleCount, symbol: "leaf")
-                }
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack {
-                        Label(model.running ? "正在运行" : "已暂停", systemImage: model.running ? "waveform" : "pause.circle")
-                            .font(.headline).accessibilityIdentifier("run-state")
-                        Spacer()
-                        Button(model.actionTitle) { model.toggleRunning() }
-                            .buttonStyle(.borderedProminent).foregroundStyle(.black)
-                            .disabled(model.isBusy).accessibilityIdentifier("run-toggle")
+                HStack(spacing: 18) {
+                    MobilePetView(size: 76).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(model.running ? "正在运行" : "已暂停")
+                            .font(.title2.weight(.semibold)).accessibilityIdentifier("run-state")
+                        Label(model.isDemo ? "离线演示" : "已连接服务", systemImage: model.isDemo ? "circle.dotted" : "network")
+                            .font(.caption).foregroundStyle(MobileTheme.muted)
                     }
-                    Text(model.isDemo ? "所有来信与回复均为虚构示例。离开应用会立即暂停演示，回来后由你重新开始。" : "服务端负责真实收发。手机退出或进入后台不会自动停止远程服务。")
-                        .font(.caption).foregroundStyle(MobileTheme.muted).fixedSize(horizontal: false, vertical: true)
-                    if model.isDemo {
-                        Button { model.startPairDemo(); openReview() } label: {
-                            Label("体验两位好友同时来信", systemImage: "sparkles").frame(maxWidth: .infinity)
-                        }.buttonStyle(.bordered).accessibilityIdentifier("demo-two-peers")
-                    } else {
-                        Button { Task { await model.refreshCloud(); await cicada.refresh() } } label: {
-                            Label("刷新服务状态", systemImage: "arrow.clockwise")
-                        }.disabled(model.isBusy)
+                    Spacer(minLength: 0)
+                }.padding(.top, 8)
+
+                Button { model.toggleRunning() } label: {
+                    Label(model.actionTitle, systemImage: model.running ? "pause.fill" : "play.fill")
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                }.buttonStyle(.borderedProminent).foregroundStyle(.black)
+                    .disabled(model.isBusy).accessibilityIdentifier("run-toggle")
+
+                HStack(spacing: 20) {
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Text("\(cicada.pendingCount)").font(.title3.weight(.semibold)).monospacedDigit()
+                        Text("待回复").font(.subheadline).foregroundStyle(MobileTheme.muted)
                     }
-                }.mobileSurface()
+                    Spacer(minLength: 0)
+                    Button(action: openChats) {
+                        HStack(alignment: .firstTextBaseline, spacing: 7) {
+                            Text("\(model.selectedCount)").font(.title3.weight(.semibold)).monospacedDigit()
+                            Text("位联系人").font(.subheadline).foregroundStyle(MobileTheme.muted)
+                            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(MobileTheme.muted)
+                        }.frame(minHeight: 44)
+                    }.buttonStyle(.plain).accessibilityIdentifier("home-open-chats")
+                }.padding(.vertical, 2)
+
+                Divider().overlay(MobileTheme.gold.opacity(0.10))
+
                 Button(action: openReview) {
-                    HStack(spacing: 14) {
-                        Image(systemName: "text.bubble").font(.title2)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("每一次回复，都留一点余地").font(.headline)
-                            Text("3 秒候选 · 接手编辑 · 慢慢学习你的表达").font(.caption).foregroundStyle(MobileTheme.muted)
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text("待回复").font(.headline)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(MobileTheme.muted)
                         }
-                        Spacer(); Image(systemName: "chevron.right")
-                    }.foregroundStyle(MobileTheme.gold).mobileSurface()
-                }.buttonStyle(.plain)
-                Text(model.isDemo
-                    ? "Mac 关闭后持续自动聊，需要独立运行的服务。离线演示无需账号、令牌或微信权限。"
-                    : "远程服务负责收发与运行；请在微信核对真实消息与回执。")
-                    .font(.caption).foregroundStyle(MobileTheme.muted).fixedSize(horizontal: false, vertical: true)
-            }.padding(22).mobilePage()
+                        if let card = latestPending {
+                            Text(card.contactName).font(.subheadline.weight(.medium))
+                            Text(card.incoming).font(.subheadline).foregroundStyle(MobileTheme.muted).lineLimit(2)
+                        } else {
+                            Text("还没有待处理的回复").font(.subheadline).foregroundStyle(MobileTheme.muted)
+                        }
+                    }.foregroundStyle(.primary).frame(maxWidth: .infinity, alignment: .leading)
+                        .mobileSurface()
+                }.buttonStyle(.plain).accessibilityIdentifier("home-open-review")
+
+                if model.isDemo {
+                    Button {
+                        guard model.isDemo && !model.isBusy else { return }
+                        model.startPairDemo(); openReview()
+                    } label: {
+                        Label("体验两人来信", systemImage: "sparkles")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }.buttonStyle(.bordered).disabled(model.isBusy).accessibilityIdentifier("demo-two-peers")
+                    Text("演示不会发送微信消息")
+                        .font(.caption).foregroundStyle(MobileTheme.muted).frame(maxWidth: .infinity)
+                } else {
+                    Button { Task { await model.refreshCloud(); await cicada.refresh() } } label: {
+                        Label("刷新状态", systemImage: "arrow.clockwise").frame(minHeight: 44)
+                    }.font(.subheadline).disabled(model.isBusy)
+                }
+            }.padding(22).frame(maxWidth: 640).frame(maxWidth: .infinity, alignment: .top)
         }.background(MobileTheme.background).navigationTitle("智了").navigationBarTitleDisplayMode(.inline)
-    }
-    private func metric(_ label: String, value: Int, symbol: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Image(systemName: symbol).foregroundStyle(MobileTheme.gold)
-            Text("\(value)").font(.system(.title, design: .rounded, weight: .medium))
-            Text(label).font(.caption2).foregroundStyle(MobileTheme.muted)
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
-            .background(MobileTheme.surface, in: RoundedRectangle(cornerRadius: 18))
     }
 }

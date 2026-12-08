@@ -6,13 +6,13 @@ enum WorkspaceSection: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .overview: return "总览"
+        case .overview: return "首页"
         case .chats: return "会话"
         case .contacts: return "联系人"
-        case .replies: return "回复现场"
-        case .growth: return "语气成长"
-        case .prompt: return "回复提示词"
-        case .connection: return "连接与设置"
+        case .replies: return "待回复"
+        case .growth: return "表达库"
+        case .prompt: return "提示词"
+        case .connection: return "设置"
         }
     }
     var symbol: String {
@@ -51,6 +51,7 @@ struct MainWorkspaceView: View {
     @ObservedObject var pet: PetPresence
     @ObservedObject var navigation: WorkspaceNavigation
     @ObservedObject var replyUI: ReplyWorkspace
+    @ObservedObject var guide: FirstRunGuide
     let showReplyBubble: () -> Void
     let focusEditing: () -> Void
 
@@ -68,13 +69,14 @@ struct MainWorkspaceView: View {
     private let border = PetTheme.gold.opacity(0.13)
 
     init(app: AppModel, pet: PetPresence, navigation: WorkspaceNavigation,
-         replyUI: ReplyWorkspace, showReplyBubble: @escaping () -> Void,
+         replyUI: ReplyWorkspace, guide: FirstRunGuide, showReplyBubble: @escaping () -> Void,
          focusEditing: @escaping () -> Void) {
         self.app = app
         self.cicada = app.cicada
         self.pet = pet
         self.navigation = navigation
         self.replyUI = replyUI
+        self.guide = guide
         self.showReplyBubble = showReplyBubble
         self.focusEditing = focusEditing
     }
@@ -106,85 +108,94 @@ struct MainWorkspaceView: View {
         .onAppear { syncPrompt(); ensureContactSelection() }
         .onChange(of: app.promptEditContext) { _, _ in syncPrompt() }
         .onChange(of: app.contacts.map(\.id)) { _, _ in ensureContactSelection() }
+        .sheet(isPresented: Binding(get: { guide.isPresented }, set: { if !$0 { guide.complete() } })) {
+            DesktopFirstRunGuideView(guide: guide, isDemo: app.isDemo, isBusy: app.isBusy,
+                                    onDemo: {
+                                        guard app.isDemo && !app.isBusy else { return }
+                                        guide.complete()
+                                        app.startPairDemo()
+                                        navigation.selection = .replies
+                                    },
+                                    onSetup: { guide.complete(); navigation.selection = .connection })
+        }
     }
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 11) {
-                cicadaArt.frame(width: 42, height: 48)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("智了").font(.system(size: 23, weight: .semibold))
-                    Text("春秋蝉 · 一体版").font(.system(size: 10)).foregroundStyle(PetTheme.muted)
-                }
-            }.padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 30)
-            Text("工作台").font(.system(size: 10, weight: .medium)).foregroundStyle(PetTheme.muted)
-                .padding(.horizontal, 25).padding(.bottom, 10)
-            ForEach(WorkspaceSection.allCases) { section in
-                Button { navigation.selection = section } label: {
-                    HStack(spacing: 11) {
-                        Image(systemName: section.symbol).font(.system(size: 14)).frame(width: 20)
-                        Text(section.title).font(.system(size: 13, weight: navigation.selection == section ? .semibold : .regular))
-                        Spacer(minLength: 0)
-                        if section == .replies && cicada.pendingCount > 0 {
-                            Text("\(cicada.pendingCount)").font(.system(size: 10, weight: .semibold))
-                                .padding(.horizontal, 6).padding(.vertical, 3)
-                                .background(PetTheme.gold.opacity(0.15), in: Capsule())
-                        }
-                    }
-                    .foregroundStyle(navigation.selection == section ? PetTheme.gold : textColor.opacity(0.72))
-                    .padding(.horizontal, 13).frame(height: 41)
-                    .background(navigation.selection == section ? PetTheme.gold.opacity(0.10) : .clear,
-                                in: RoundedRectangle(cornerRadius: 9))
-                    .contentShape(Rectangle())
-                }.accessibilityIdentifier("navigation-\(section.rawValue)")
-                    .padding(.horizontal, 12).padding(.bottom, 4)
+            HStack(spacing: 10) {
+                cicadaArt.frame(width: 31, height: 35)
+                Text("智了").font(.system(size: 21, weight: .semibold))
+            }.padding(.horizontal, 22).padding(.top, 24).padding(.bottom, 27)
+            ForEach([WorkspaceSection.overview, .replies, .chats, .contacts]) { section in
+                navigationItem(section)
             }
-            Spacer(minLength: 20)
-            VStack(alignment: .leading, spacing: 13) {
-                HStack {
-                    Image(systemName: "sparkle").foregroundStyle(PetTheme.gold)
-                    Text("桌面春秋蝉").font(.system(size: 12))
-                    Spacer()
-                    Toggle("显示桌宠", isOn: $pet.enabled).labelsHidden().toggleStyle(.switch).controlSize(.mini)
-                        .accessibilityIdentifier("pet-visibility-toggle")
+            Divider().overlay(border).padding(.horizontal, 24).padding(.vertical, 14)
+            ForEach([WorkspaceSection.growth, .prompt, .connection]) { section in
+                navigationItem(section)
+            }
+            Spacer(minLength: 16)
+            HStack(spacing: 9) {
+                Image(systemName: "leaf").foregroundStyle(PetTheme.gold)
+                Text("小蝉").font(.system(size: 11)).fixedSize()
+                Toggle("显示桌宠", isOn: $pet.enabled).labelsHidden().toggleStyle(.switch).controlSize(.mini)
+                    .accessibilityIdentifier("pet-visibility-toggle")
+                Spacer(minLength: 2)
+                Menu {
+                    Button("展开回复气泡", action: showReplyBubble)
+                    Button("找回小蝉") { pet.findPet() }
+                    Toggle("安静陪伴", isOn: $pet.quietMotion)
+                } label: { Image(systemName: "ellipsis").frame(width: 24, height: 24) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden)
+                    .accessibilityLabel("小蝉选项")
+            }.padding(.horizontal, 24).padding(.bottom, 13)
+            HStack {
+                Button { guide.restart() } label: {
+                    Label("使用指引", systemImage: "questionmark.circle").font(.system(size: 11))
+                }.accessibilityIdentifier("guide-reopen")
+                Spacer()
+                Text("v0.4").font(.system(size: 10, design: .monospaced))
+            }.foregroundStyle(PetTheme.muted).padding(.horizontal, 24).padding(.bottom, 20)
+        }.frame(width: 176).background(Color.black.opacity(0.23))
+    }
+
+    private func navigationItem(_ section: WorkspaceSection) -> some View {
+        Button { navigation.selection = section } label: {
+            HStack(spacing: 11) {
+                Image(systemName: section.symbol).font(.system(size: 14)).frame(width: 20)
+                Text(section.title).font(.system(size: 13, weight: navigation.selection == section ? .semibold : .regular))
+                Spacer(minLength: 0)
+                if section == .replies && cicada.pendingCount > 0 {
+                    Text("\(cicada.pendingCount)").font(.system(size: 10, weight: .semibold))
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(PetTheme.gold.opacity(0.15), in: Capsule())
                 }
-                Button(action: showReplyBubble) {
-                    HStack { Text("展开回复气泡"); Spacer(); Image(systemName: "arrow.up.right") }
-                        .font(.system(size: 11)).foregroundStyle(PetTheme.muted)
-                }
-                Divider().overlay(border)
-                HStack(spacing: 6) {
-                    Circle().fill(app.running ? Color.green.opacity(0.8) : PetTheme.muted).frame(width: 5, height: 5)
-                    Text(app.sourceLabel).font(.system(size: 10))
-                    Spacer()
-                    Text("v0.3").font(.system(size: 10, design: .monospaced))
-                }.foregroundStyle(PetTheme.muted)
-            }.padding(17).background(.white.opacity(0.025), in: RoundedRectangle(cornerRadius: 12))
-                .padding(12)
-        }.frame(width: 190).background(Color.black.opacity(0.28))
+            }
+            .foregroundStyle(navigation.selection == section ? PetTheme.gold : textColor.opacity(0.7))
+            .padding(.horizontal, 13).frame(height: 40)
+            .background(navigation.selection == section ? PetTheme.gold.opacity(0.08) : .clear,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }.accessibilityIdentifier("navigation-\(section.rawValue)")
+            .padding(.horizontal, 12).padding(.bottom, 3)
     }
 
     private var header: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 7) {
-                Text(navigation.selection.title).font(.system(size: 25, weight: .semibold))
-                Text(navigation.selection.subtitle).font(.system(size: 12)).foregroundStyle(PetTheme.muted)
-            }
+        HStack(spacing: 16) {
+            Text(navigation.selection.title).font(.system(size: 23, weight: .semibold))
             Spacer(minLength: 12)
-            VStack(alignment: .trailing, spacing: 8) {
-                HStack(spacing: 6) {
-                    Circle().fill(app.cloudConnected ? Color.green.opacity(0.8) : PetTheme.gold).frame(width: 5, height: 5)
-                    Text(app.connectionLabel).font(.system(size: 10, weight: .medium))
-                }.foregroundStyle(PetTheme.muted).padding(.horizontal, 10).padding(.vertical, 7)
-                    .background(.white.opacity(0.035), in: Capsule())
+            HStack(spacing: 6) {
+                Circle().fill(app.cloudConnected ? Color.green.opacity(0.8) : PetTheme.gold).frame(width: 5, height: 5)
+                Text(app.connectionLabel).font(.system(size: 11))
+            }.foregroundStyle(PetTheme.muted)
+            if navigation.selection != .overview {
                 Button { app.toggleRunning() } label: {
                     Label(app.actionTitle, systemImage: app.running ? "pause.fill" : "play.fill")
                         .font(.system(size: 12, weight: .semibold)).foregroundStyle(background)
-                        .padding(.horizontal, 15).padding(.vertical, 9)
+                        .padding(.horizontal, 14).padding(.vertical, 9)
                         .background(PetTheme.gold, in: RoundedRectangle(cornerRadius: 8))
                 }.disabled(app.isBusy).accessibilityIdentifier("global-toggle-running")
             }
-        }.padding(.horizontal, 27).padding(.top, 29).padding(.bottom, 23)
+        }.padding(.horizontal, 27).padding(.top, 25).padding(.bottom, 23)
     }
 
     @ViewBuilder private var screenBody: some View {
@@ -210,111 +221,87 @@ struct MainWorkspaceView: View {
 
     private var overview: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 20) {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack(spacing: 24) {
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 7) {
-                            Circle().fill(app.running ? Color.green : PetTheme.gold.opacity(0.7)).frame(width: 6, height: 6)
-                            Text(app.starting ? "正在核对微信收发" : (app.running ? "智了正在陪你回复" : (app.localConnected ? "微信已连接，等待启动" : (app.demoVisible ? "先体验智了与春秋蝉" : "连接你的真实微信"))))
-                                .font(.system(size: 12, weight: .medium)).foregroundStyle(PetTheme.gold)
-                        }
-                        Text(app.running ? "留一点时间，选一句像你的。" : "你的语气，你来做主。")
-                            .font(.system(size: 24, weight: .medium))
-                        Text(app.localConnected ? "直接通过本机微信收发，仅回复已勾选的个人私聊。主界面与桌宠实时共用候选和编辑稿。" : (app.demoVisible ? "当前为本机演示，所有来信和回复都留在这台电脑。" : "保持 Mac 微信已登录。连接后可勾选好友、编辑提示词，再启动自动回复。"))
+                        Text(app.starting ? "正在连接" : (app.running ? "正在运行" : "已暂停"))
+                            .font(.system(size: 27, weight: .medium))
+                            .accessibilityIdentifier("overview-run-state")
+                        Text(app.demoVisible ? "演示不会发送微信消息" : "仅回复已选的 \(app.selectedCount) 位好友")
                             .font(.system(size: 12)).foregroundStyle(PetTheme.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                        HStack(spacing: 11) {
+                        HStack(spacing: 18) {
                             Button { app.toggleRunning() } label: {
-                                Label(app.actionTitle,
-                                      systemImage: app.running ? "pause.fill" : "play.fill")
+                                Label(app.actionTitle, systemImage: app.running ? "pause.fill" : "play.fill")
                                     .font(.system(size: 12, weight: .semibold))
-                                    .padding(.horizontal, 16).padding(.vertical, 10)
+                                    .padding(.horizontal, 17).padding(.vertical, 11)
                                     .foregroundStyle(background).background(PetTheme.gold, in: RoundedRectangle(cornerRadius: 8))
                             }.disabled(app.isBusy).accessibilityIdentifier("main-toggle-running")
                             if app.demoVisible {
-                                Button { app.startPairDemo() } label: {
-                                    Label("体验两人来信", systemImage: "bubble.left.and.bubble.right")
-                                        .font(.system(size: 12)).padding(.horizontal, 13).padding(.vertical, 10)
-                                        .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
-                                }.accessibilityIdentifier("main-simulate-pair")
+                                Button("体验两人来信") { app.startPairDemo() }
+                                    .font(.system(size: 12)).foregroundStyle(PetTheme.muted)
+                                    .accessibilityIdentifier("main-simulate-pair")
                             } else {
-                                Button("刷新状态") { Task { await app.refreshCloud(); await cicada.refresh() } }
-                                    .font(.system(size: 12)).disabled(app.isBusy)
+                                Button(cicada.pendingCount > 0 ? "查看待回复" : "连接设置") {
+                                    navigation.selection = cicada.pendingCount > 0 ? .replies : .connection
+                                }.font(.system(size: 12)).foregroundStyle(PetTheme.muted)
                             }
-                        }.padding(.top, 7)
+                        }.padding(.top, 6)
                     }
-                    Spacer(minLength: 0)
-                    cicadaArt.frame(width: 115, height: 128).shadow(color: PetTheme.gold.opacity(0.12), radius: 24)
+                    Spacer(minLength: 12)
+                    cicadaArt.frame(width: 76, height: 86).opacity(0.9)
                 }.padding(23).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(LinearGradient(colors: [PetTheme.gold.opacity(0.075), panel], startPoint: .topLeading, endPoint: .bottomTrailing),
-                                in: RoundedRectangle(cornerRadius: 15))
-                    .overlay(RoundedRectangle(cornerRadius: 15).stroke(border))
-                HStack(spacing: 12) {
-                    metric("回复联系人", value: "\(app.selectedCount)", suffix: "人", symbol: "person.2", destination: .contacts)
-                    metric("待处理候选", value: "\(cicada.pendingCount)", suffix: "条", symbol: "text.bubble", destination: .replies)
-                    metric(app.demoVisible ? "模拟已回复" : "已确认回复", value: "\(app.replyCount)", suffix: "条", symbol: "checkmark.bubble", destination: .chats)
-                    metric("认可的表达", value: "\(cicada.approvedExampleCount)", suffix: "条", symbol: "leaf", destination: .growth)
-                }
-                HStack(alignment: .top, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack {
-                            Text("最近回复").font(.system(size: 14, weight: .semibold))
-                            Spacer()
-                            Button("查看全部  ›") { navigation.selection = .replies }.font(.system(size: 11)).foregroundStyle(PetTheme.muted)
-                        }
-                        if cicada.cards.isEmpty {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Image(systemName: "text.bubble").font(.system(size: 24)).foregroundStyle(PetTheme.gold.opacity(0.7))
-                                Text("安静等一条来信").font(.system(size: 13))
-                                Text(app.demoVisible ? "点“体验两人来信”，直接查看候选与分条回复。" : "收到勾选好友的新消息后，候选会同时出现在这里和桌面气泡。")
-                                    .font(.system(size: 11)).foregroundStyle(PetTheme.muted).lineSpacing(3)
-                            }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 11)
-                        } else {
-                            ForEach(Array(cicada.cards.reversed().prefix(3))) { card in
-                                Button { navigation.selection = .replies } label: {
-                                    HStack(alignment: .top, spacing: 10) {
-                                        avatar(card.contactName, size: 31)
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            HStack {
-                                                Text(card.contactName).font(.system(size: 12, weight: .medium))
-                                                Spacer()
-                                                Text(app.isDemo && card.state == "sent" ? "已模拟发出" : card.statusLabel)
-                                                    .font(.system(size: 10)).foregroundStyle(PetTheme.gold)
-                                            }
-                                            Text(card.incoming).font(.system(size: 11)).foregroundStyle(PetTheme.muted).lineLimit(1)
-                                        }
-                                    }.contentShape(Rectangle())
-                                }
+                    .background(panel, in: RoundedRectangle(cornerRadius: 12))
+                HStack(spacing: 0) {
+                    compactMetric("联系人", value: app.selectedCount, destination: .contacts)
+                    compactMetric("待处理", value: cicada.pendingCount, destination: .replies)
+                    compactMetric(app.demoVisible ? "模拟回复" : "已回复", value: app.replyCount, destination: .chats)
+                    compactMetric("语气参考", value: cicada.approvedExampleCount, destination: .growth)
+                }.padding(.vertical, 2)
+                Divider().overlay(border)
+                VStack(alignment: .leading, spacing: 15) {
+                    HStack {
+                        Text(cicada.pendingCount > 0 ? "待处理" : "最近动态").font(.system(size: 13, weight: .medium))
+                        Spacer()
+                        Button("查看全部") { navigation.selection = .replies }
+                            .font(.system(size: 11)).foregroundStyle(PetTheme.muted)
+                    }
+                    if overviewCards.isEmpty {
+                        HStack(spacing: 10) {
+                            Image(systemName: "tray").foregroundStyle(PetTheme.gold.opacity(0.65))
+                            Text("暂无来信").font(.system(size: 12)).foregroundStyle(PetTheme.muted)
+                        }.frame(maxWidth: .infinity, minHeight: 100)
+                    } else {
+                        ForEach(overviewCards) { card in
+                            Button { navigation.selection = .replies } label: {
+                                HStack(alignment: .top, spacing: 11) {
+                                    avatar(card.contactName, size: 31)
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(card.contactName).font(.system(size: 12, weight: .medium))
+                                        Text(card.incoming).font(.system(size: 11)).foregroundStyle(PetTheme.muted).lineLimit(1)
+                                    }
+                                    Spacer(minLength: 10)
+                                    Text(app.isDemo && card.state == "sent" ? "已模拟发出" : card.statusLabel)
+                                        .font(.system(size: 10)).foregroundStyle(PetTheme.gold)
+                                }.padding(.vertical, 4).contentShape(Rectangle())
                             }
                         }
-                    }.padding(18).frame(maxWidth: .infinity, alignment: .topLeading)
-                        .frame(minHeight: 184).background(panel, in: RoundedRectangle(cornerRadius: 13))
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack { Text("桌面陪伴").font(.system(size: 14, weight: .semibold)); Spacer(); Image(systemName: "sparkle").foregroundStyle(PetTheme.gold) }
-                        Text("主窗口管理全局，春秋蝉陪在桌面。")
-                            .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
-                        Text("点击桌宠展开候选，拖动调整位置。两处的编辑稿与回复状态实时共用。")
-                            .font(.system(size: 11)).foregroundStyle(PetTheme.muted).lineSpacing(4)
-                        Spacer(minLength: 3)
-                        Toggle("显示桌面春秋蝉", isOn: $pet.enabled).toggleStyle(.switch).controlSize(.small).font(.system(size: 11))
-                    }.padding(18).frame(width: 205, alignment: .leading).frame(minHeight: 184)
-                        .background(panel, in: RoundedRectangle(cornerRadius: 13))
+                    }
                 }
-            }.padding(.horizontal, 26).padding(.bottom, 25)
+            }.padding(.horizontal, 27).padding(.bottom, 24)
         }
     }
 
-    private func metric(_ title: String, value: String, suffix: String, symbol: String, destination: WorkspaceSection) -> some View {
+    private var overviewCards: [CicadaCard] {
+        let active = cicada.cards.filter { ["ready", "editing", "paused", "submitting"].contains($0.state) }
+        return Array((active.isEmpty ? Array(cicada.cards.reversed()) : active).prefix(3))
+    }
+
+    private func compactMetric(_ title: String, value: Int, destination: WorkspaceSection) -> some View {
         Button { navigation.selection = destination } label: {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack { Text(title); Spacer(minLength: 1); Image(systemName: symbol).foregroundStyle(PetTheme.gold.opacity(0.65)) }
-                    .font(.system(size: 10)).foregroundStyle(PetTheme.muted)
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(value).font(.system(size: 25, weight: .medium, design: .rounded))
-                    Text(suffix).font(.system(size: 10)).foregroundStyle(PetTheme.muted)
-                }
-            }.padding(15).frame(maxWidth: .infinity, alignment: .leading)
-                .background(panel, in: RoundedRectangle(cornerRadius: 12))
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text("\(value)").font(.system(size: 18, weight: .medium, design: .rounded))
+                Text(title).font(.system(size: 11)).foregroundStyle(PetTheme.muted)
+            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }
     }
 
@@ -357,7 +344,7 @@ struct MainWorkspaceView: View {
                                 .accessibilityIdentifier("contact-toggle-\(person.id)")
                         }.padding(15).background(panel, in: RoundedRectangle(cornerRadius: 11))
                     }
-                    if filteredContacts.isEmpty { emptyState("没有找到联系人", detail: contactSearch.isEmpty ? "保持微信已登录，在“连接与设置”中连接本机微信后刷新。" : "换一个名字或备注试试。", symbol: "person.crop.circle.badge.questionmark") }
+                    if filteredContacts.isEmpty { emptyState("没有找到联系人", detail: contactSearch.isEmpty ? "保持微信已登录，在设置中连接后刷新。" : "换一个名字或备注试试。", symbol: "person.crop.circle.badge.questionmark") }
                 }
             }
         }.padding(.horizontal, 26).padding(.bottom, 22)
@@ -457,8 +444,8 @@ struct MainWorkspaceView: View {
                 Text("这是一条模拟收到的消息，不会发往微信。")
                     .font(.system(size: 9)).foregroundStyle(PetTheme.muted).padding(.horizontal, 15).padding(.bottom, 12)
             } else {
-                emptyState("完整会话请在微信查看", detail: "这里显示联系人与新回复候选，完整聊天记录请在微信查看。你可以前往“回复现场”选择或修改回复。", symbol: "bubble.left.and.text.bubble.right")
-                Button("查看回复现场") { navigation.selection = .replies }
+                emptyState("完整会话请在微信查看", detail: "在微信查看完整记录，或前往待回复选择和改稿。", symbol: "bubble.left.and.text.bubble.right")
+                Button("查看待回复") { navigation.selection = .replies }
                     .font(.system(size: 12)).foregroundStyle(PetTheme.gold).padding(.horizontal, 24).padding(.bottom, 24)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

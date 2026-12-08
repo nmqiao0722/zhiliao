@@ -31,12 +31,13 @@ struct MobileAvatar: View {
 struct MobilePetView: View {
     @EnvironmentObject private var cicada: CicadaModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage("mobile.v03.quiet-motion") private var quietMotion = false
+    @AppStorage("mobile.v04.quiet-motion") private var quietMotion = false
+    var size: CGFloat = 156
     var body: some View {
         TimelineView(.animation(minimumInterval: reduceMotion ? 1 : 1 / 12, paused: reduceMotion || quietMotion || ProcessInfo.processInfo.arguments.contains("--ui-testing"))) { context in
             let phase = context.date.timeIntervalSinceReferenceDate
             Image("CicadaPet").resizable().scaledToFit()
-                .frame(width: 156, height: 156)
+                .frame(width: size, height: size)
                 .offset(y: reduceMotion || quietMotion ? 0 : sin(phase * 1.6) * 3)
                 .shadow(color: MobileTheme.gold.opacity(cicada.pendingCount > 0 ? 0.25 : 0.08), radius: 18)
         }

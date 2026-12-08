@@ -4,38 +4,36 @@ struct MobileSettingsView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var workspace: ReplyWorkspace
     @EnvironmentObject private var promptDraft: MobilePromptDraft
+    @EnvironmentObject private var guide: FirstRunGuide
     @State private var confirmReset = false
-    @AppStorage("mobile.v03.quiet-motion") private var quietMotion = false
+    @AppStorage("mobile.v04.quiet-motion") private var quietMotion = false
     var body: some View {
         List {
-            Section {
-                HStack(spacing: 16) {
-                    Image("CicadaPet").resizable().scaledToFit().frame(width: 68, height: 68)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("智了").font(.title2.weight(.semibold))
-                        Text("你的语气，慢慢长成。").font(.caption).foregroundStyle(MobileTheme.muted)
-                    }
-                }.padding(.vertical, 8)
-            }
-            Section("陪伴") {
-                Toggle("安静陪伴", isOn: $quietMotion)
-                Text("保持智了安静，仍会提示待处理回复。系统的“减少动态效果”设置同样有效。")
-                    .font(.caption).foregroundStyle(MobileTheme.muted)
-            }
-            Section("我的表达") {
-                NavigationLink { MobilePromptEditor() } label: { Label("提示词", systemImage: "text.alignleft") }
+            Section("回复") {
+                NavigationLink { MobilePromptEditor() } label: { Label("回复提示词", systemImage: "text.alignleft") }
                     .accessibilityIdentifier("settings-prompt")
             }
-            Section("连接与运行") {
+            Section("连接") {
                 NavigationLink { MobileConnectionView() } label: { Label("远程服务", systemImage: "network") }
                     .accessibilityIdentifier("settings-connection")
                 LabeledContent("当前模式", value: model.isDemo ? "离线演示" : "远程控制")
                 LabeledContent("运行状态", value: model.running ? "正在运行" : "已暂停")
             }
             Section {
-                Text("原生 iPhone 与 iPad 应用。离线演示不需要账号或微信权限。真实收发由你连接的服务负责；Mac 关闭后持续运行仍需独立服务。")
-                    .font(.caption).foregroundStyle(MobileTheme.muted)
-                Text("v0.3 · iOS 17 及以上").font(.caption).foregroundStyle(MobileTheme.muted)
+                Toggle("安静陪伴", isOn: $quietMotion)
+            } header: { Text("春秋蝉") } footer: {
+                Text("收起动画，保留待回复提示。系统的减少动态效果设置同样有效。")
+            }
+            Section("帮助") {
+                Button { guide.restart() } label: { Label("新手指引", systemImage: "questionmark.circle") }
+                    .accessibilityIdentifier("guide-reopen")
+                DisclosureGroup("运行说明") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("离线演示使用虚构内容，不发送微信消息。")
+                        Text("真实收发由已连接的服务执行；手机进入后台不会停止远程服务。")
+                        Text("Mac 关机后持续回复，需要另外部署独立服务。当前未提供托管服务。")
+                    }.font(.caption).foregroundStyle(MobileTheme.muted).padding(.vertical, 8)
+                }
             }
             if model.isDemo {
                 Section {
@@ -46,6 +44,9 @@ struct MobileSettingsView: View {
                             }
                         }
                 }
+            }
+            Section {
+                Text("智了 · v0.4").font(.caption).foregroundStyle(MobileTheme.muted)
             }
         }.scrollContentBackground(.hidden).background(MobileTheme.background).navigationTitle("设置")
     }
@@ -61,9 +62,7 @@ struct MobilePromptEditor: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("让智了，先了解你的表达。")
-                    .font(.title2.weight(.semibold))
-                Text(model.isDemo ? "提示词仅用于当前虚构演示，草稿会保存在此应用。" : "保存会更新当前连接服务的提示词。未保存的编辑稿只保留在本次连接里。")
+                Text(model.isDemo ? "保存在这台设备。演示使用固定文本，连接服务后才由模型执行提示词。" : "保存会更新当前服务的提示词，未保存的草稿仅保留在本次连接里。")
                     .font(.caption).foregroundStyle(MobileTheme.muted)
                 TextEditor(text: $draft.text).font(.body).frame(minHeight: 320).padding(10)
                     .background(MobileTheme.surface, in: RoundedRectangle(cornerRadius: 18))

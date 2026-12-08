@@ -15,15 +15,26 @@
   <a href="#当前边界">当前边界</a>
 </p>
 
-![智了黑金原生工作台，展示本机演示总览](docs/assets/workspace-demo.png)
-
-<p align="center"><sub>隔离演示界面，使用模拟联系人与对话。截图来自 R14 原型，不是普通联系人实发记录。</sub></p>
+<p align="center">
+  <img src="docs/assets/mobile-iphone-home-v04.png" width="230" alt="智了 v0.4 精简首页">
+  <img src="docs/assets/mobile-iphone-guide-v04.png" width="230" alt="智了 v0.4 首次打开的三步指引">
+</p>
+<p align="center"><sub>v0.4 原生模拟器实拍：精简首页与首次使用指引。离线演示不发送微信消息。</sub></p>
 
 智了把回复候选、手动改稿、个人语气和桌宠放进同一个 Mac App。你可以在主窗口处理对话，也可以点开春秋蝉，在桌面上改一句、选一句，或让这一条先不发。
 
 **先体验界面，再决定如何接入。** 公开版本默认运行隔离演示，不读取微信、不调用模型，也不会给任何人发送消息。真实微信连接仍属于开发预览，需要本机账号、依赖和系统权限适配。
 
 Zhiliao is a native macOS reply workspace with a floating cicada companion. The public demo uses synthetic conversations and does not access WeChat or send messages. Real WeChat integration remains experimental and requires a running Mac, local configuration, and explicit permissions.
+
+## v0.4：更简洁，第一次打开有人带路
+
+- **首页只留主要操作**：开始或暂停、待处理数量和简短动态；提示词、表达库和连接详情各归其位。
+- **三步新手指引**：第一次打开介绍基本操作，可随时跳过；完成或跳过后不再自动出现。
+- **随时重新查看**：Mac 左下角“使用指引”，手机和 iPad 的“设置 → 新手指引”都能重看。查看指引或前往设置不会启动回复或连接。
+- **原生移动端同步精简**：保留 iPhone 底部标签和 iPad 分栏，操作习惯不变。详情见[移动端说明](docs/mobile.md)。
+
+v0.4 使用独立预览标识，保留现用版本及 v0.3 的数据。历史截图保留各自版本标注，验证范围见[验证记录](docs/verification.md)。
 
 ## v0.3：手机、表达库与小蝉
 
@@ -73,7 +84,7 @@ cd zhiliao
 make demo
 ```
 
-在演示界面开始运行，点击“模拟两人来信”，再试试打开春秋蝉、暂停一条候选，以及在主窗口继续编辑同一份草稿。演示不需要微信登录或 API 密钥。
+第一次打开会显示三步指引，最后点“体验演示”即可进入虚构来信；也可以跳过后在首页点“体验两人来信”。再试试打开春秋蝉、接手一条候选，以及在主窗口继续编辑同一份草稿。演示不需要微信登录或 API 密钥。
 
 运行核心与 Python 合成流程测试需要 Python 3.11+。先创建独立环境，再执行：
 

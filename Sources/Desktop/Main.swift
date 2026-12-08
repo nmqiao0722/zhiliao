@@ -8,6 +8,7 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
     private let replyUI = ReplyWorkspace()
     private let presence = PetPresence()
     private let navigation = WorkspaceNavigation()
+    private let guide = FirstRunGuide()
     private var mainWindow: NSWindow!
     private var windows: PetWindowController!
     private var statusItem: NSStatusItem!
@@ -16,7 +17,7 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        app = AppModel()
+        app = AppModel(tokenStore: KeychainTokenStore(service: "com.zhiliao.preview.v04.control"))
         let reply = DesktopReplyView(app: app, model: app.cicada, workspace: replyUI, pet: presence,
                                     dismiss: { [weak self] in self?.windows.hideReply() },
                                     requestEditingFocus: { [weak self] in self?.windows.focusReplyForEditing() },
@@ -28,14 +29,14 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
                                           guard let self else { return "陪伴中" }
                                           return DesktopPetView.statusDescription(for: self.app.cicada)
                                       })
-        let workspace = MainWorkspaceView(app: app, pet: presence, navigation: navigation, replyUI: replyUI,
+        let workspace = MainWorkspaceView(app: app, pet: presence, navigation: navigation, replyUI: replyUI, guide: guide,
                                           showReplyBubble: { [weak self] in self?.expand() },
                                           focusEditing: { [weak self] in self?.showMain() })
         mainWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1060, height: 740),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         mainWindow.title = "智了 · 春秋蝉一体版"
         mainWindow.isReleasedWhenClosed = false
-        mainWindow.minSize = NSSize(width: 850, height: 580)
+        mainWindow.contentMinSize = NSSize(width: 850, height: 580)
         let mainContent = NSHostingView(rootView: workspace)
         // Let the window own its size. Long prompt content scrolls inside it.
         mainContent.sizingOptions = []
@@ -43,7 +44,7 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
         mainWindow.center()
         presence.onChange = { [weak self] enabled in
             guard let self else { return }
-            if enabled { self.windows.show() } else { self.windows.hide() }
+            if enabled && !self.guide.isPresented { self.windows.show() } else { self.windows.hide() }
         }
         installKeyboardMenu()
         installMenu()
@@ -53,14 +54,26 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.publisher(for: .zhiliaoFindPet, object: presence).sink { [weak self] _ in
             self?.windows.resetPosition()
         }.store(in: &subscriptions)
-        if presence.enabled { windows.show() }
+        guide.$isPresented.dropFirst().receive(on: RunLoop.main).sink { [weak self] presented in
+            guard let self else { return }
+            if presented {
+                self.windows.hideReply()
+                self.windows.hide()
+            } else if self.presence.enabled {
+                self.windows.show()
+            }
+        }.store(in: &subscriptions)
+        if presence.enabled && !guide.isPresented { windows.show() }
         showMain()
         app.cicada.$cards.receive(on: RunLoop.main).sink { [weak self] cards in
             guard let self else { return }
             let current = Set(cards.filter { ["ready", "editing"].contains($0.state) }.map(\.id))
             let incoming = current.subtracting(self.observedActiveIDs)
             self.observedActiveIDs = current
-            if self.presence.enabled && !incoming.isEmpty { self.windows.showReply() }
+            let usingWorkspace = NSApp.isActive && self.mainWindow.isVisible && !self.mainWindow.isMiniaturized
+            if self.presence.enabled && !self.guide.isPresented && !usingWorkspace && !incoming.isEmpty {
+                self.windows.showReply()
+            }
         }.store(in: &subscriptions)
         app.$cloudConnected.dropFirst().removeDuplicates().sink { [weak self] connected in
             self?.replyUI.useDemo(!connected)
@@ -78,6 +91,8 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
         let application = NSMenu()
         let show = NSMenuItem(title: "显示智了主界面", action: #selector(showMain), keyEquivalent: "1")
         show.target = self; application.addItem(show); application.addItem(.separator())
+        let help = NSMenuItem(title: "新手指引", action: #selector(showGuide), keyEquivalent: "")
+        help.target = self; application.addItem(help)
         let quitItem = NSMenuItem(title: "退出智了", action: #selector(quit), keyEquivalent: "q")
         quitItem.target = self
         application.addItem(quitItem); applicationItem.submenu = application; main.addItem(applicationItem)
@@ -161,6 +176,7 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
         if mainWindow.isMiniaturized { mainWindow.deminiaturize(nil) }
         mainWindow.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     }
+    @objc private func showGuide() { guide.restart(); showMain() }
     @objc private func expand() { presence.enabled = true; windows.focusReplyForEditing() }
     private func openWorkspace(_ section: WorkspaceSection) {
         navigation.selection = section
