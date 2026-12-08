@@ -154,7 +154,29 @@ final class CicadaContractTests: XCTestCase {
         XCTAssertNil(sent.deadline)
         XCTAssertEqual(value.feedback.first?.scope, "peer")
         XCTAssertFalse(value.feedback.first?.rewrite.isEmpty ?? true)
+        XCTAssertNil(value.feedback.first?.enabled, "Legacy services do not advertise toggle support.")
+        XCTAssertNil(value.feedback.first?.sourceRevision)
+        XCTAssertTrue(value.feedback.first?.isActiveExample ?? false, "Legacy approved references keep their previous meaning.")
         XCTAssertNil(value.snapshotRevision, "Older cloud snapshots remain wire compatible.")
+    }
+
+    func testExpressionMetadataAndOptimisticRequestFieldsUseExplicitWireNames() throws {
+        let payload = #"{"id":"archived","peer":"p1","tag":"not_me","rewrite":["本人改稿"],"scope":"peer","approved":true,"created_at":90,"revision":4,"enabled":false,"contact_name":"模拟小夏","source_incoming":"猫把包当窝了","source_messages":["原来的回复"],"source_revision":3}"#
+        let row = try JSONDecoder().decode(CicadaFeedback.self, from: Data(payload.utf8))
+        XCTAssertEqual(row.enabled, false); XCTAssertFalse(row.isActiveExample)
+        XCTAssertEqual(row.contactName, "模拟小夏")
+        XCTAssertEqual(row.sourceIncoming, "猫把包当窝了")
+        XCTAssertEqual(row.sourceMessages, ["原来的回复"])
+        XCTAssertEqual(row.sourceRevision, 3)
+        let legacy = CicadaFeedbackRequest(id: row.id, revision: 3, tag: row.tag, rewrite: row.rewrite, scope: row.scope, approved: true)
+        let legacyBody = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as? [String: Any])
+        XCTAssertNil(legacyBody["enabled"]); XCTAssertNil(legacyBody["feedback_revision"])
+        let control = CicadaFeedbackRequest(id: row.id, revision: 3, tag: row.tag, rewrite: row.rewrite, scope: row.scope,
+                                           approved: true, enabled: false, feedbackRevision: 4)
+        let controlBody = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(control)) as? [String: Any])
+        XCTAssertEqual(controlBody["enabled"] as? Bool, false)
+        XCTAssertEqual(controlBody["feedback_revision"] as? Int, 4)
+        XCTAssertNil(controlBody["feedbackRevision"])
     }
 }
 

@@ -95,4 +95,100 @@ final class ReplyWorkspaceTests: XCTestCase {
         XCTAssertNil(defaults.data(forKey: ReplyWorkspace.storageKey))
         XCTAssertEqual(defaults.string(forKey: "unrelated"), "保留的设置")
     }
+
+    @MainActor
+    func testCandidateRestoreKeepsOriginalHumanDraftAndCanUndoAfterRestart() {
+        let defaults = defaults()
+        let workspace = ReplyWorkspace(defaults: defaults)
+        workspace.editingID = "alice-card"
+        workspace.editText = "我自己改的第一句\n还有后半句"
+        workspace.editDrafts["alice-card"] = workspace.editText
+        XCTAssertTrue(workspace.restoreCandidate(cardID: "alice-card", messages: ["模型原候选"]))
+        XCTAssertEqual(workspace.editText, "模型原候选")
+        let recovered = ReplyWorkspace(defaults: defaults)
+        recovered.editingID = "alice-card"
+        recovered.editText = recovered.editDrafts["alice-card"] ?? ""
+        XCTAssertTrue(recovered.canUndoCandidateRestore(cardID: "alice-card"))
+        XCTAssertTrue(recovered.undoCandidateRestore(cardID: "alice-card"))
+        XCTAssertEqual(recovered.editText, "我自己改的第一句\n还有后半句")
+        XCTAssertFalse(recovered.canUndoCandidateRestore(cardID: "alice-card"))
+    }
+
+    @MainActor
+    func testWrongCardCannotRestoreOrUndoAnotherPersonsComposer() {
+        let workspace = ReplyWorkspace(defaults: defaults())
+        workspace.editingID = "bob"
+        workspace.editText = "小乙的改稿"
+        XCTAssertFalse(workspace.restoreCandidate(cardID: "alice", messages: ["小甲的候选"]))
+        XCTAssertFalse(workspace.undoCandidateRestore(cardID: "alice"))
+        XCTAssertEqual(workspace.editText, "小乙的改稿")
+        XCTAssertTrue(workspace.candidateRestoreHistory.isEmpty)
+    }
+
+    @MainActor
+    func testLiveRestoreHistoryDoesNotOverwritePersistedDemoHistory() {
+        let defaults = defaults()
+        let workspace = ReplyWorkspace(defaults: defaults)
+        workspace.editingID = "demo"
+        workspace.editText = "演示改稿"
+        _ = workspace.restoreCandidate(cardID: "demo", messages: ["演示候选"])
+        workspace.useDemo(false)
+        workspace.editingID = "live"
+        workspace.editText = "临时连接改稿"
+        _ = workspace.restoreCandidate(cardID: "live", messages: ["临时连接候选"])
+        let stored = String(data: defaults.data(forKey: ReplyWorkspace.storageKey)!, encoding: .utf8)!
+        XCTAssertFalse(stored.contains("live"))
+        XCTAssertFalse(stored.contains("临时连接"))
+        workspace.useDemo(true)
+        workspace.editingID = "demo"
+        XCTAssertTrue(workspace.undoCandidateRestore(cardID: "demo"))
+        XCTAssertEqual(workspace.editText, "演示改稿")
+    }
+
+    @MainActor
+    func testArchivedFeedbackEditorRetainsDraftAndOpeningBasisAcrossSnapshots() {
+        let workspace = ReplyWorkspace(defaults: defaults())
+        var row = CicadaFeedback(id: "archived", peer: "alice", tag: "good", rewrite: ["原改稿"], scope: "peer",
+                                 approved: true, createdAt: 1, revision: 2)
+        row.sourceRevision = 3
+        workspace.openFeedback(id: row.id, cards: [], feedback: [row])
+        workspace.rewrite = "正在改的新文字"
+        row.revision = 4
+        workspace.reconcile(cards: [], feedback: [row])
+        workspace.openFeedback(id: row.id, cards: [], feedback: [row])
+        XCTAssertEqual(workspace.feedbackID, row.id)
+        XCTAssertEqual(workspace.feedbackRevision, 2, "A new snapshot cannot silently rebase an editor")
+        XCTAssertEqual(workspace.rewrite, "正在改的新文字")
+        workspace.rebaseFeedback(cards: [], feedback: [row])
+        XCTAssertEqual(workspace.feedbackRevision, 4)
+        XCTAssertEqual(workspace.rewrite, "正在改的新文字")
+        workspace.reconcile(cards: [], feedback: [])
+        XCTAssertNil(workspace.feedbackID)
+    }
+
+    @MainActor
+    func testNewEditorRequestAndSessionSwitchInvalidateLateEditorOpening() {
+        let workspace = ReplyWorkspace(defaults: defaults())
+        let first = workspace.beginEditingRequest()
+        let second = workspace.beginEditingRequest()
+        XCTAssertFalse(workspace.ownsEditingRequest(first))
+        XCTAssertTrue(workspace.ownsEditingRequest(second))
+        workspace.useDemo(false)
+        XCTAssertFalse(workspace.ownsEditingRequest(second))
+    }
+
+    @MainActor
+    func testClosingAndReopeningSameFeedbackCreatesNewEditorSession() {
+        let workspace = ReplyWorkspace(defaults: defaults())
+        var row = CicadaFeedback(id: "same", peer: "alice", tag: "good", rewrite: ["第一份改稿"], scope: "peer",
+                                 approved: true, createdAt: 1, revision: 1)
+        row.sourceRevision = 2
+        workspace.openFeedback(id: row.id, cards: [], feedback: [row])
+        let first = workspace.feedbackEditingSession
+        workspace.clearFeedback()
+        workspace.openFeedback(id: row.id, cards: [], feedback: [row])
+        workspace.rewrite = "刚打开后写的新改稿"
+        XCTAssertNotEqual(workspace.feedbackEditingSession, first)
+        XCTAssertEqual(workspace.rewrite, "刚打开后写的新改稿")
+    }
 }

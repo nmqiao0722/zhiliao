@@ -11,22 +11,40 @@ final class ReplyWorkspace: ObservableObject {
     @Published var editDrafts: [String: String] = [:] {
         didSet { saveDemoDrafts(previous: oldValue) }
     }
+    @Published private(set) var candidateRestoreHistory: [String: [String]] = [:]
     @Published var feedbackID: String?
     @Published var rewrite = ""
     @Published var tag = "not_me"
     @Published var general = false
     @Published var approved = false
+    @Published private(set) var feedbackRevision: Int?
+    @Published private(set) var feedbackSourceRevision: Int?
+    private(set) var feedbackEditingSession = UUID()
 
     private let defaults: UserDefaults
     private var isDemo = true
     private var restoring = false
     private var order: [String] = []
-    private struct Draft: Codable { let id: String; let text: String }
+    private var editingRequest = UUID()
+    private struct Draft: Codable {
+        let id: String
+        let text: String
+        var history: [String]? = nil
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         restoreDemoDrafts()
     }
+
+    func beginEditingRequest() -> UUID {
+        editingRequest = UUID()
+        return editingRequest
+    }
+
+    func ownsEditingRequest(_ request: UUID) -> Bool { editingRequest == request }
+
+    func cancelPendingEditingRequest() { editingRequest = UUID() }
 
     func useDemo(_ enabled: Bool) {
         guard enabled != isDemo else { return }
@@ -40,16 +58,71 @@ final class ReplyWorkspace: ObservableObject {
 
     /// A terminal card must never reopen with an old editable draft. A live
     /// account switch calls useDemo before a new set of cards is displayed.
-    func reconcile(cards: [CicadaCard]) {
+    func reconcile(cards: [CicadaCard], feedback: [CicadaFeedback] = []) {
         let editing = Set(cards.filter { $0.state == "editing" }.map(\.id))
+        candidateRestoreHistory = candidateRestoreHistory.filter { editing.contains($0.key) }
         let retained = editDrafts.filter { editing.contains($0.key) }
         if retained != editDrafts { editDrafts = retained }
         if let id = editingID, !editing.contains(id) {
             editingID = nil; editText = ""
         }
-        if let id = feedbackID, !cards.contains(where: { $0.id == id }) {
-            feedbackID = nil; rewrite = ""; approved = false
+        if let id = feedbackID, !cards.contains(where: { $0.id == id }), !feedback.contains(where: { $0.id == id }) {
+            clearFeedback()
         }
+    }
+
+    func openFeedback(id: String, cards: [CicadaCard], feedback: [CicadaFeedback]) {
+        guard feedbackID != id else { return }
+        let previous = feedback.first { $0.id == id }
+        feedbackID = id; rewrite = previous?.rewrite.joined(separator: "\n") ?? ""
+        tag = previous?.tag ?? "not_me"; general = previous?.scope == "general"; approved = false
+        rebaseFeedback(cards: cards, feedback: feedback)
+    }
+
+    func rebaseFeedback(cards: [CicadaCard], feedback: [CicadaFeedback]) {
+        guard let id = feedbackID else { return }
+        feedbackEditingSession = UUID()
+        let previous = feedback.first { $0.id == id }
+        feedbackRevision = previous?.revision
+        feedbackSourceRevision = cards.first { $0.id == id }?.revision ?? previous?.sourceRevision
+        approved = false
+    }
+
+    func clearFeedback() {
+        feedbackEditingSession = UUID()
+        feedbackID = nil; rewrite = ""; tag = "not_me"; general = false; approved = false
+        feedbackRevision = nil; feedbackSourceRevision = nil
+    }
+
+    /// Restoring a candidate never submits it. Keep the current text first so a
+    /// comparison cannot destroy the user's work, even after a demo restart.
+    @discardableResult
+    func restoreCandidate(cardID: String, messages: [String]) -> Bool {
+        guard editingID == cardID, (1...3).contains(messages.count),
+              messages.allSatisfy({ !$0.isEmpty && $0.count <= 2000 && !$0.contains("\0") }) else { return false }
+        let replacement = messages.joined(separator: "\n")
+        guard replacement != editText else { return true }
+        if !editText.isEmpty && editText.utf8.count <= 32_768 && !editText.contains("\0") {
+            var history = candidateRestoreHistory[cardID] ?? []
+            if history.last != editText { history.append(editText) }
+            candidateRestoreHistory[cardID] = Array(history.suffix(5))
+        }
+        editText = replacement
+        editDrafts[cardID] = replacement
+        return true
+    }
+
+    func canUndoCandidateRestore(cardID: String) -> Bool {
+        editingID == cardID && !(candidateRestoreHistory[cardID] ?? []).isEmpty
+    }
+
+    @discardableResult
+    func undoCandidateRestore(cardID: String) -> Bool {
+        guard editingID == cardID, var history = candidateRestoreHistory[cardID], let previous = history.popLast() else { return false }
+        candidateRestoreHistory[cardID] = history
+        editText = previous
+        editDrafts[cardID] = previous
+        return true
     }
 
     func clearSession() {
@@ -59,13 +132,15 @@ final class ReplyWorkspace: ObservableObject {
     }
 
     private func clearComposer() {
-        editingID = nil; editText = ""; editDrafts = [:]
-        feedbackID = nil; rewrite = ""; tag = "not_me"; general = false; approved = false
+        cancelPendingEditingRequest()
+        editingID = nil; editText = ""; candidateRestoreHistory = [:]; editDrafts = [:]
+        clearFeedback()
     }
 
     private static func valid(_ draft: Draft) -> Bool {
         !draft.id.isEmpty && draft.id.utf8.count <= 256 && draft.text.utf8.count <= 32_768 &&
-        !draft.id.contains("\0") && !draft.text.contains("\0")
+        !draft.id.contains("\0") && !draft.text.contains("\0") &&
+        (draft.history ?? []).count <= 5 && (draft.history ?? []).allSatisfy { $0.utf8.count <= 32_768 && !$0.contains("\0") }
     }
 
     private func saveDemoDrafts(previous: [String: String]) {
@@ -78,10 +153,17 @@ final class ReplyWorkspace: ObservableObject {
         var drafts: [Draft] = []
         for id in order.reversed() {
             guard let text = editDrafts[id] else { continue }
-            let draft = Draft(id: id, text: text)
+            var draft = Draft(id: id, text: text)
             guard Self.valid(draft), drafts.count < 100,
                   budget >= id.utf8.count + text.utf8.count else { continue }
-            drafts.append(draft); budget -= id.utf8.count + text.utf8.count
+            budget -= id.utf8.count + text.utf8.count
+            var retained: [String] = []
+            for previous in (candidateRestoreHistory[id] ?? []).suffix(5).reversed() {
+                guard previous.utf8.count <= 32_768, !previous.contains("\0"), budget >= previous.utf8.count else { continue }
+                retained.append(previous); budget -= previous.utf8.count
+            }
+            draft.history = Array(retained.reversed())
+            drafts.append(draft)
         }
         if let data = try? JSONEncoder().encode(drafts.reversed().map { $0 }) {
             defaults.set(data, forKey: Self.storageKey)
@@ -96,6 +178,7 @@ final class ReplyWorkspace: ObservableObject {
         restoring = true
         order = drafts.map(\.id)
         editDrafts = Dictionary(uniqueKeysWithValues: drafts.map { ($0.id, $0.text) })
+        candidateRestoreHistory = Dictionary(uniqueKeysWithValues: drafts.map { ($0.id, $0.history ?? []) })
         restoring = false
     }
 }

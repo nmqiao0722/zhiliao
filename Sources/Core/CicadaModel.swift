@@ -43,11 +43,19 @@ struct CicadaFeedback: Codable, Equatable, Identifiable, Sendable {
     var approved: Bool
     var createdAt: TimeInterval
     var revision: Int
+    var enabled: Bool? = nil
+    var contactName: String? = nil
+    var sourceIncoming: String? = nil
+    var sourceMessages: [String]? = nil
+    var sourceRevision: Int? = nil
+    var isEnabled: Bool { enabled != false }
+    var isActiveExample: Bool { approved && isEnabled && !rewrite.isEmpty }
     var tagLabel: String { Self.tagLabels[tag] ?? "语气反馈" }
     static let tagLabels = ["too_preachy": "太说教", "too_long": "太长", "repetitive": "重复", "not_me": "不像我", "good": "挺像我"]
     enum CodingKeys: String, CodingKey {
-        case id, peer, tag, rewrite, scope, approved, revision
+        case id, peer, tag, rewrite, scope, approved, revision, enabled
         case createdAt = "created_at"
+        case contactName = "contact_name", sourceIncoming = "source_incoming", sourceMessages = "source_messages", sourceRevision = "source_revision"
     }
 }
 
@@ -80,6 +88,12 @@ struct CicadaFeedbackRequest: Encodable, Sendable {
     let rewrite: [String]
     let scope: String
     let approved: Bool
+    var enabled: Bool? = nil
+    var feedbackRevision: Int? = nil
+    enum CodingKeys: String, CodingKey {
+        case id, revision, tag, rewrite, scope, approved, enabled
+        case feedbackRevision = "feedback_revision"
+    }
 }
 
 /// Remote countdowns are display only; only the server commits a real message.
@@ -95,7 +109,7 @@ final class CicadaModel: ObservableObject {
     @Published private(set) var busyCardIDs: Set<String> = []
     func isBusy(for id: String) -> Bool { busyCardIDs.contains(id) }
     var pendingCount: Int { cards.filter { ["ready", "editing", "paused", "submitting"].contains($0.state) }.count }
-    var approvedExampleCount: Int { feedback.filter { $0.approved && !$0.rewrite.isEmpty }.count }
+    var approvedExampleCount: Int { feedback.filter(\.isActiveExample).count }
     var modeLabel: String { isDemo ? "隔离演示 · 不发送微信消息" : (isLocal ? "真实微信 · 本机发送并核对回执" : "云端候选 · 由服务端发送") }
     var onDemoSend: ((String, [String]) -> Void)?
     var onDemoIncoming: ((String, String) -> Void)?
@@ -253,46 +267,104 @@ final class CicadaModel: ObservableObject {
     }
 
     func recordFeedback(cardID: String, tag: String, rewrite: [String], scope: String, approved: Bool) async -> Bool {
+        let card = current(cardID)
+        let existing = feedback.first { $0.id == cardID }
+        let sourceRevision: Int?
+        if let card, ["sent", "cancelled", "error"].contains(card.state) { sourceRevision = card.revision }
+        else if card == nil, isLocal || isDemo { sourceRevision = existing?.sourceRevision }
+        else { sourceRevision = nil }
         guard approved, CicadaFeedback.tagLabels[tag] != nil, ["peer", "general"].contains(scope),
-              let card = current(cardID), ["sent", "cancelled", "error"].contains(card.state),
+              let sourceRevision, sourceRevision > 0, let peer = card?.peer ?? existing?.peer,
               (rewrite.isEmpty || Self.validMessages(rewrite) != nil) else {
             notice = "请核对反馈及一至三条改稿，并明确确认后再保存"; return false
         }
         guard !isBusy(for: cardID) else { return false }
+        let clean = rewrite.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         if isDemo {
-            let row = CicadaFeedback(id: card.id, peer: card.peer, tag: tag,
-                                     rewrite: rewrite.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }, scope: scope,
-                                     approved: true, createdAt: now(), revision: (feedback.first { $0.id == card.id }?.revision ?? 0) + 1)
+            let original = card.map { source in source.chosenMessages.isEmpty ? (source.candidates.first { $0.id == source.selectedID }?.messages ?? []) : source.chosenMessages }
+            let row = CicadaFeedback(id: cardID, peer: peer, tag: tag, rewrite: clean, scope: scope,
+                                     approved: true, createdAt: existing?.createdAt ?? now(), revision: (existing?.revision ?? 0) + 1,
+                                     enabled: existing?.enabled ?? true, contactName: card?.contactName ?? existing?.contactName,
+                                     sourceIncoming: card.map { String($0.incoming.prefix(2000)) } ?? existing?.sourceIncoming,
+                                     sourceMessages: original ?? existing?.sourceMessages, sourceRevision: sourceRevision)
             feedback.removeAll { $0.id == row.id }; feedback.append(row); feedback = Array(feedback.suffix(200)); persist()
-            notice = rewrite.isEmpty ? "已记录语气问题，未把模型原话当成你的风格" : "已确认改稿；后续同类演示会参考它，真实模型需连接 R12 云端"; return true
+            notice = rewrite.isEmpty ? "已记录语气问题，未把模型原话当成你的风格" : (row.isEnabled ? "已确认改稿，后续同类演示会参考" : "改稿已保存；这条表达仍处于停用状态"); return true
         }
         guard let client else { return false }
         let epoch = session; beginMutation(cardID)
         defer { if session == epoch { endMutation(cardID) } }
         do {
-            let value = try await client.saveCicadaFeedback(CicadaFeedbackRequest(id: card.id, revision: card.revision, tag: tag, rewrite: rewrite, scope: scope, approved: true))
+            let supportsControl = isLocal || existing?.enabled != nil
+            let request = CicadaFeedbackRequest(id: cardID, revision: sourceRevision, tag: tag, rewrite: clean, scope: scope, approved: true,
+                                               enabled: supportsControl ? (existing?.enabled ?? true) : nil,
+                                               feedbackRevision: supportsControl ? (existing?.revision ?? 0) : nil)
+            let value = try await client.saveCicadaFeedback(request)
             guard session == epoch else { return false }
-            try apply(value, savedFeedbackID: card.id)
-            notice = rewrite.isEmpty ? "语气问题已记录" : "确认改稿已保存，后续生成会按范围参考"; return true
+            try validateFeedbackAcknowledgement(value, request: request)
+            try apply(value, savedFeedbackID: cardID)
+            guard feedback.contains(where: { $0.id == cardID && $0.tag == tag && $0.rewrite == clean && $0.scope == scope && $0.approved &&
+                (request.enabled == nil || $0.enabled == request.enabled) }) else { throw CloudFailure.server("cicada_feedback_changed") }
+            notice = rewrite.isEmpty ? "语气问题已记录" : (request.enabled == false ? "改稿已保存；这条表达仍处于停用状态" : "确认改稿已保存，后续生成会按范围参考"); return true
         } catch { if session == epoch { notice = Self.friendly(error) }; return false }
+    }
+
+    func setFeedbackEnabled(id: String, enabled: Bool) async -> Bool {
+        guard !isBusy(for: id), let existing = feedback.first(where: { $0.id == id }) else { return false }
+        if isDemo {
+            guard let index = feedback.firstIndex(where: { $0.id == id }) else { return false }
+            feedback[index].enabled = enabled; feedback[index].revision += 1; persist()
+            notice = enabled ? "已启用这条表达，后续回复可参考" : "已停用这条表达，内容仍保留"; return true
+        }
+        // An absent field is an older service, not confirmation that it can
+        // apply a toggle. Never turn a no-op legacy response into UI success.
+        guard existing.enabled != nil else { notice = "当前服务尚不支持停用表达；可保留内容或撤回这条参考"; return false }
+        let card = current(id)
+        let revision = card.map { ["sent", "cancelled", "error"].contains($0.state) ? $0.revision : nil } ?? (isLocal ? existing.sourceRevision : nil)
+        guard let revision, let client else { notice = "表达来源暂时无法核对，请刷新后重试"; return false }
+        let request = CicadaFeedbackRequest(id: id, revision: revision, tag: existing.tag, rewrite: existing.rewrite,
+                                           scope: existing.scope, approved: existing.approved, enabled: enabled,
+                                           feedbackRevision: existing.revision)
+        let epoch = session; beginMutation(id)
+        defer { if session == epoch { endMutation(id) } }
+        do {
+            let value = try await client.saveCicadaFeedback(request)
+            guard session == epoch else { return false }
+            try validateFeedbackAcknowledgement(value, request: request)
+            try apply(value, savedFeedbackID: id)
+            guard feedback.first(where: { $0.id == id })?.enabled == enabled else { throw CloudFailure.server("cicada_feedback_changed") }
+            notice = enabled ? "已启用这条表达，后续回复可参考" : "已停用这条表达，内容仍保留"; return true
+        } catch { if session == epoch { notice = Self.friendly(error) }; return false }
+    }
+
+    private func validateFeedbackAcknowledgement(_ value: CicadaSnapshot, request: CicadaFeedbackRequest) throws {
+        guard let saved = value.feedback.first(where: { $0.id == request.id }), saved.tag == request.tag,
+              saved.rewrite == request.rewrite, saved.scope == request.scope, saved.approved == request.approved,
+              request.enabled == nil || saved.enabled == request.enabled,
+              request.feedbackRevision == nil || saved.revision > request.feedbackRevision! else { throw CloudFailure.invalidResponse }
     }
 
     func removeFeedback(id: String) async -> Bool {
         guard !isBusy(for: id) else { return false }
         if isDemo { feedback.removeAll { $0.id == id }; persist(); notice = "已撤回这条语气参考"; return true }
         guard let client else { return false }
+        let expectedRevision = feedback.first(where: { $0.id == id })?.revision
         let epoch = session; beginMutation(id)
         defer { if session == epoch { endMutation(id) } }
         do {
             let value = try await client.removeCicadaFeedback(id: id)
             guard session == epoch else { return false }
+            guard !value.feedback.contains(where: { $0.id == id }) else { throw CloudFailure.invalidResponse }
             try apply(value)
             if value.snapshotRevision == nil && latestSnapshotRevision == nil {
+                if let current = feedback.first(where: { $0.id == id }), current.revision > (expectedRevision ?? 0) {
+                    throw CloudFailure.server("cicada_changed")
+                }
                 // Older cloud services can return identical wall-clock timestamps.
                 // A confirmed deletion must survive an earlier in-flight GET.
                 removedFeedbackAt[id] = max(latestServerTime, value.serverTime)
                 feedback.removeAll { $0.id == id }
             }
+            guard !feedback.contains(where: { $0.id == id }) else { throw CloudFailure.server("cicada_changed") }
             notice = "已撤回这条语气参考，后续生成不再使用"; return true
         } catch { if session == epoch { notice = Self.friendly(error) }; return false }
     }
@@ -330,7 +402,9 @@ final class CicadaModel: ObservableObject {
                   $0.candidates.count <= 3 && $0.candidates.allSatisfy({ Self.validMessages($0.messages) != nil }) &&
                   ($0.deadline == nil || $0.deadline!.isFinite) }),
               value.feedback.count <= 1000, Set(value.feedback.map(\.id)).count == value.feedback.count,
-              value.feedback.allSatisfy({ !$0.id.isEmpty && !$0.peer.isEmpty && $0.revision > 0 && $0.createdAt.isFinite }),
+              value.feedback.allSatisfy({ !$0.id.isEmpty && !$0.peer.isEmpty && $0.revision > 0 && $0.createdAt.isFinite &&
+                  ($0.sourceRevision == nil || $0.sourceRevision! > 0) && ($0.contactName?.count ?? 0) <= 160 &&
+                  ($0.sourceIncoming?.count ?? 0) <= 2000 && ($0.sourceMessages == nil || $0.sourceMessages!.isEmpty || Self.validMessages($0.sourceMessages!) != nil) }),
               value.snapshotRevision == nil || value.snapshotRevision! > 0 else { throw CloudFailure.invalidResponse }
         let newer: Bool
         if let revision = value.snapshotRevision {
@@ -400,8 +474,8 @@ final class CicadaModel: ObservableObject {
         }
     }
     private func demoCandidates(peer: String, incoming: String) -> [CicadaCandidate] {
-        let latest = feedback.reversed().first { $0.approved && !$0.rewrite.isEmpty && ($0.scope == "general" || $0.peer == peer) &&
-            current($0.id).map { Self.topic($0.incoming) == Self.topic(incoming) } == true }
+        let latest = feedback.reversed().first { $0.isActiveExample && ($0.scope == "general" || $0.peer == peer) &&
+            ($0.sourceIncoming ?? current($0.id)?.incoming).map { Self.topic($0) == Self.topic(incoming) } == true }
         var primary: [String]; var alternate: [String]
         if incoming.contains("猫") { primary = ["它还挺会挑地方", "你最后咋拿回来的"]; alternate = ["你这包算被它征用了"] }
         else if incoming.contains("回家洗") { primary = ["哈哈 被我说动了"]; alternate = ["好嘛 那你先回去"] }

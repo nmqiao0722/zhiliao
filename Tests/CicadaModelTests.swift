@@ -299,6 +299,37 @@ final class CicadaModelTests: XCTestCase {
         XCTAssertTrue(model.feedback.isEmpty, "A pre-deletion GET must not resurrect a revoked style example.")
     }
 
+    @MainActor func testDeletionIsNotReportedSuccessfulWhenServiceKeepsReference() async throws {
+        let (model, _, _) = fixture()
+        let remote = ExpressionCicadaCloud(enabled: true)
+        model.useCloud(remote, running: false)
+        await model.refresh()
+        let removed = await model.removeFeedback(id: "source-1")
+        XCTAssertFalse(removed)
+        XCTAssertEqual(model.feedback.count, 1)
+        XCTAssertFalse(model.notice?.contains("已撤回") ?? false)
+    }
+
+    @MainActor func testLateDeletionDoesNotHideAReferenceRecreatedInNewerSnapshot() async throws {
+        let (model, _, _) = fixture()
+        let remote = ArrivingPeerCloud(sequenced: true)
+        model.useCloud(remote, running: false)
+        await model.refresh()
+        await remote.suspendNextRemoval()
+        let deletion = Task { await model.removeFeedback(id: "archive") }
+        for _ in 0..<100 {
+            if await remote.hasBlockedRemoval() { break }
+            await Task.yield()
+        }
+        await remote.recreateReference()
+        await model.refresh()
+        await remote.releaseRemoval()
+        let removed = await deletion.value
+        XCTAssertFalse(removed)
+        XCTAssertEqual(model.feedback.first?.rewrite, ["另一处重新认可的改稿"])
+        XCTAssertFalse(model.notice?.contains("已撤回") ?? false)
+    }
+
     @MainActor func testPendingMutationFromPreviousSessionCannotChangeReplacementSession() async throws {
         let (model, _, _) = fixture()
         let remote = ArrivingPeerCloud(sequenced: true)
@@ -338,6 +369,132 @@ final class CicadaModelTests: XCTestCase {
         restored.receiveDemo(peer: "p1", name: "小夏", incoming: "这猫又来了")
         XCTAssertEqual(restored.cards.last?.candidates.first?.messages, ["包被它征用了"])
         XCTAssertEqual(restored.approvedExampleCount, 1)
+    }
+
+    @MainActor func testDemoExpressionToggleRetainsOriginAndPersistsWithoutSending() async throws {
+        let (model, clock, defaults) = fixture()
+        var sends = 0; model.onDemoSend = { _, _ in sends += 1 }
+        model.receiveDemo(peer: "p1", name: "小夏", incoming: "猫把包当窝了")
+        let source = try XCTUnwrap(model.cards.first)
+        await model.choose(cardID: source.id, candidateID: "c2")
+        let saved = await model.recordFeedback(cardID: source.id, tag: "not_me", rewrite: ["我的猫包表达"], scope: "peer", approved: true)
+        XCTAssertTrue(saved)
+        XCTAssertEqual(model.feedback.first?.sourceMessages, source.candidates[1].messages)
+        XCTAssertEqual(model.feedback.first?.sourceIncoming, source.incoming)
+        XCTAssertEqual(model.feedback.first?.contactName, "小夏")
+        let cardsBefore = model.cards
+        let disabled = await model.setFeedbackEnabled(id: source.id, enabled: false)
+        XCTAssertTrue(disabled); XCTAssertEqual(model.approvedExampleCount, 0)
+        XCTAssertEqual(model.cards, cardsBefore); XCTAssertEqual(sends, 1)
+        model.receiveDemo(peer: "p1", name: "小夏", incoming: "这猫又来了")
+        XCTAssertNotEqual(model.cards.last?.candidates[0].messages, ["我的猫包表达"])
+        let restored = CicadaModel(defaults: defaults, now: { clock.time }, automatic: false)
+        XCTAssertEqual(restored.feedback.first?.enabled, false)
+        XCTAssertEqual(restored.feedback.first?.sourceMessages, source.candidates[1].messages)
+        let enabled = await restored.setFeedbackEnabled(id: source.id, enabled: true)
+        XCTAssertTrue(enabled); XCTAssertEqual(restored.approvedExampleCount, 1)
+        restored.sync(running: true, contacts: people())
+        restored.receiveDemo(peer: "p1", name: "小夏", incoming: "猫又躺包里了")
+        XCTAssertEqual(restored.cards.last?.candidates[0].messages, ["我的猫包表达"])
+        XCTAssertEqual(sends, 1)
+    }
+
+    @MainActor func testArchivedDemoExampleEditsFromPersistedOriginWithoutResending() async throws {
+        let (_, clock, defaults) = fixture()
+        let row = CicadaFeedback(id: "archived", peer: "p1", tag: "good", rewrite: ["旧的本人说法"], scope: "peer",
+                                 approved: true, createdAt: 90, revision: 2, enabled: false, contactName: "小夏",
+                                 sourceIncoming: "猫把包当窝了", sourceMessages: ["原来的回复"], sourceRevision: 3)
+        struct StoredFixture: Encodable { let cards: [CicadaCard]; let feedback: [CicadaFeedback] }
+        defaults.set(try JSONEncoder().encode(StoredFixture(cards: [], feedback: [row])), forKey: "cn.zhiliao.public.preview.cicada-demo")
+        let restored = CicadaModel(defaults: defaults, now: { clock.time }, automatic: false)
+        let saved = await restored.recordFeedback(cardID: row.id, tag: "not_me", rewrite: ["归档后重新认可的说法"], scope: "general", approved: true)
+        XCTAssertTrue(saved); XCTAssertTrue(restored.cards.isEmpty)
+        XCTAssertEqual(restored.feedback.first?.enabled, false, "Editing does not silently re-enable a disabled reference.")
+        XCTAssertEqual(restored.feedback.first?.sourceMessages, row.sourceMessages)
+        XCTAssertEqual(restored.feedback.first?.sourceIncoming, row.sourceIncoming)
+        XCTAssertEqual(restored.feedback.first?.revision, 3)
+        let enabled = await restored.setFeedbackEnabled(id: row.id, enabled: true)
+        XCTAssertTrue(enabled)
+        restored.sync(running: true, contacts: people())
+        restored.receiveDemo(peer: "p2", name: "阿晴", incoming: "猫把包当窝了")
+        XCTAssertEqual(restored.cards.last?.candidates[0].messages, ["归档后重新认可的说法"])
+    }
+
+    @MainActor func testArchivedLocalExampleEditAndToggleSendSourceAndFeedbackRevisions() async throws {
+        let (model, _, _) = fixture()
+        let remote = ExpressionCicadaCloud(archived: true, enabled: false)
+        model.useCloud(remote, running: false, local: true)
+        await model.refresh()
+        XCTAssertTrue(model.cards.isEmpty)
+        let saved = await model.recordFeedback(cardID: "source-1", tag: "too_long", rewrite: ["新的本人说法"], scope: "general", approved: true)
+        XCTAssertTrue(saved); XCTAssertEqual(model.feedback.first?.enabled, false)
+        let enabled = await model.setFeedbackEnabled(id: "source-1", enabled: true)
+        XCTAssertTrue(enabled); XCTAssertEqual(model.approvedExampleCount, 1)
+        let requests = await remote.requests()
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertEqual(requests.map(\.revision), [3, 3])
+        XCTAssertEqual(requests.map(\.feedbackRevision), [1, 2])
+        XCTAssertEqual(requests.map(\.enabled), [false, true])
+        XCTAssertEqual(model.feedback.first?.sourceMessages, ["原来的回复"])
+        XCTAssertEqual(model.feedback.first?.sourceIncoming, "猫把包当窝了")
+        XCTAssertTrue(model.cards.isEmpty, "Library management must not recreate an archived sendable card.")
+    }
+
+    @MainActor func testLegacyRemoteToggleIsUnsupportedButLegacySaveRemainsCompatible() async throws {
+        let (model, _, _) = fixture()
+        let remote = ExpressionCicadaCloud(enabled: nil)
+        model.useCloud(remote, running: false)
+        await model.refresh()
+        XCTAssertEqual(model.approvedExampleCount, 1)
+        let toggled = await model.setFeedbackEnabled(id: "source-1", enabled: false)
+        XCTAssertFalse(toggled)
+        let before = await remote.requests()
+        XCTAssertTrue(before.isEmpty)
+        let saved = await model.recordFeedback(cardID: "source-1", tag: "good", rewrite: ["旧服务也能保存"], scope: "peer", approved: true)
+        XCTAssertTrue(saved)
+        let requests = await remote.requests()
+        let request = try XCTUnwrap(requests.last)
+        XCTAssertNil(request.enabled); XCTAssertNil(request.feedbackRevision)
+        XCTAssertEqual(model.feedback.first?.rewrite, ["旧服务也能保存"])
+    }
+
+    @MainActor func testToggleRequiresMatchingAcknowledgementAndKeepsLastConfirmedState() async throws {
+        let (model, _, _) = fixture()
+        let remote = ExpressionCicadaCloud(enabled: true)
+        model.useCloud(remote, running: false, local: true)
+        await model.refresh()
+        await remote.ignoreEnabledWrites()
+        let result = await model.setFeedbackEnabled(id: "source-1", enabled: false)
+        XCTAssertFalse(result)
+        XCTAssertEqual(model.feedback.first?.enabled, true)
+        XCTAssertEqual(model.approvedExampleCount, 1)
+        XCTAssertNotNil(model.notice)
+    }
+
+    @MainActor func testRemoteArchivedMetadataDoesNotInventUnsupportedSourceEditing() async throws {
+        let (model, _, _) = fixture()
+        let remote = ExpressionCicadaCloud(archived: true, enabled: true)
+        model.useCloud(remote, running: false)
+        await model.refresh()
+        let saved = await model.recordFeedback(cardID: "source-1", tag: "good", rewrite: ["新的说法"], scope: "peer", approved: true)
+        let toggled = await model.setFeedbackEnabled(id: "source-1", enabled: false)
+        XCTAssertFalse(saved); XCTAssertFalse(toggled)
+        let requests = await remote.requests()
+        XCTAssertTrue(requests.isEmpty)
+    }
+
+    @MainActor func testStaleFeedbackEditDoesNotClaimSuccessOrOverwriteLatestReference() async throws {
+        let (model, _, _) = fixture()
+        let remote = ExpressionCicadaCloud(enabled: true)
+        model.useCloud(remote, running: false, local: true)
+        await model.refresh()
+        await remote.editElsewhere()
+        let result = await model.recordFeedback(cardID: "source-1", tag: "not_me", rewrite: ["过期页面的说法"], scope: "peer", approved: true)
+        XCTAssertFalse(result)
+        await model.refresh()
+        XCTAssertEqual(model.feedback.first?.rewrite, ["另一处更新的本人说法"])
+        XCTAssertEqual(model.feedback.first?.enabled, false)
+        XCTAssertEqual(model.approvedExampleCount, 0)
     }
 
     func testCloudWireContractUsesExactRoutesBodiesAndBearerOnly() async throws {
@@ -414,6 +571,50 @@ private actor CicadaTestCloud: CloudServing {
     func setRunning(_ enabled: Bool) async throws -> CloudStatus { throw CloudFailure.unavailable }
 }
 
+private actor ExpressionCicadaCloud: CloudServing {
+    nonisolated let baseURL = URL(string: "https://expression.example.test")!
+    private var row: CicadaFeedback
+    private let archived: Bool
+    private var sequence = 0
+    private var writes: [CicadaFeedbackRequest] = []
+    private var ignoresEnabled = false
+    init(archived: Bool = false, enabled: Bool?) {
+        self.archived = archived
+        row = CicadaFeedback(id: "source-1", peer: "p1", tag: "not_me", rewrite: ["旧的本人说法"], scope: "peer",
+                             approved: true, createdAt: 90, revision: 1, enabled: enabled, contactName: "小夏",
+                             sourceIncoming: "猫把包当窝了", sourceMessages: ["原来的回复"], sourceRevision: 3)
+    }
+    func requests() -> [CicadaFeedbackRequest] { writes }
+    func ignoreEnabledWrites() { ignoresEnabled = true }
+    func editElsewhere() { row.rewrite = ["另一处更新的本人说法"]; row.enabled = false; row.revision += 1 }
+    private func value() throws -> CicadaSnapshot {
+        sequence += 1
+        var snapshot = try JSONDecoder().decode(CicadaSnapshot.self, from: Data(cicadaWireJSON.utf8))
+        snapshot.items[0].state = "sent"; snapshot.items[0].revision = 3; snapshot.items[0].deadline = nil
+        snapshot.items[0].chosenMessages = ["原来的回复"]
+        if archived { snapshot.items = [] }
+        snapshot.feedback = [row]; snapshot.running = false; snapshot.snapshotRevision = sequence
+        return snapshot
+    }
+    func cicadaSnapshot() async throws -> CicadaSnapshot { try value() }
+    func removeCicadaFeedback(id: String) async throws -> CicadaSnapshot { try value() }
+    func saveCicadaFeedback(_ request: CicadaFeedbackRequest) async throws -> CicadaSnapshot {
+        writes.append(request)
+        guard request.revision == 3 else { throw CloudFailure.server("cicada_changed") }
+        if let expected = request.feedbackRevision, expected != row.revision { throw CloudFailure.server("cicada_feedback_changed") }
+        row.tag = request.tag; row.rewrite = request.rewrite; row.scope = request.scope; row.approved = request.approved
+        if !ignoresEnabled, let enabled = request.enabled { row.enabled = enabled }
+        row.revision += 1
+        return try value()
+    }
+    func status() async throws -> CloudStatus { throw CloudFailure.unavailable }
+    func contacts() async throws -> CloudContacts { throw CloudFailure.unavailable }
+    func saveContacts(selected: [String], revision: String) async throws -> CloudContacts { throw CloudFailure.unavailable }
+    func prompt() async throws -> CloudPrompt { throw CloudFailure.unavailable }
+    func savePrompt(_ text: String, revision: String) async throws -> CloudPrompt { throw CloudFailure.unavailable }
+    func setRunning(_ enabled: Bool) async throws -> CloudStatus { throw CloudFailure.unavailable }
+}
+
 private final class CicadaWireProtocol: URLProtocol, @unchecked Sendable {
     static let capture = CicadaWireCapture()
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -478,6 +679,19 @@ private actor ParallelCicadaCloud: CloudServing {
 /// Returns a frozen pre-arrival A response after B has already been read and edited.
 /// Legacy mode deliberately uses one wall-clock timestamp for every snapshot.
 private actor ArrivingPeerCloud: CloudServing {
+    private var suspendRemoval = false
+    private var blockedRemoval: CheckedContinuation<CicadaSnapshot, Never>?
+    private var removalSnapshot: CicadaSnapshot?
+    func suspendNextRemoval() { suspendRemoval = true }
+    func hasBlockedRemoval() -> Bool { blockedRemoval != nil }
+    func releaseRemoval() {
+        if let value = removalSnapshot { blockedRemoval?.resume(returning: value) }
+        blockedRemoval = nil; removalSnapshot = nil
+    }
+    func recreateReference() {
+        feedback = [CicadaFeedback(id: "archive", peer: "p1", tag: "good", rewrite: ["另一处重新认可的改稿"],
+                                  scope: "peer", approved: true, createdAt: 100, revision: 2)]
+    }
     nonisolated let baseURL = URL(string: "https://cicada.example.test")!
     private let sequenced: Bool
     private var sequence = 0
@@ -544,7 +758,12 @@ private actor ArrivingPeerCloud: CloudServing {
     }
     func removeCicadaFeedback(id: String) async throws -> CicadaSnapshot {
         feedback.removeAll { $0.id == id }
-        return snapshot()
+        let value = snapshot()
+        if suspendRemoval {
+            suspendRemoval = false; removalSnapshot = value
+            return await withCheckedContinuation { blockedRemoval = $0 }
+        }
+        return value
     }
     func status() async throws -> CloudStatus { throw CloudFailure.unavailable }
     func contacts() async throws -> CloudContacts { throw CloudFailure.unavailable }

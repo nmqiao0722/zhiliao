@@ -3,25 +3,20 @@ import SwiftUI
 
 enum PetWindowGeometry {
     static func clamped(_ rect: NSRect, to visible: NSRect, inset: CGFloat = 8) -> NSRect {
-        let box = visible.insetBy(dx: min(inset, visible.width / 4), dy: min(inset, visible.height / 4))
-        let width = min(rect.width, box.width), height = min(rect.height, box.height)
-        return NSRect(x: min(max(rect.minX, box.minX), box.maxX - width),
-                      y: min(max(rect.minY, box.minY), box.maxY - height), width: width, height: height)
+        PetPlacement.clamped(rect, to: visible, inset: inset)
     }
     static func replyFrame(near pet: NSRect, size: NSSize, visible: NSRect) -> NSRect {
         let x = pet.minX - size.width - 10 >= visible.minX + 8 ? pet.minX - size.width - 10 : pet.maxX + 10
         return clamped(NSRect(x: x, y: pet.midY - size.height / 2, width: size.width, height: size.height), to: visible)
     }
     static func nearestScreen(to point: NSPoint, frames: [NSRect]) -> Int? {
-        frames.indices.min { a, b in
-            func distance(_ rect: NSRect) -> CGFloat {
-                let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
-                let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
-                return dx * dx + dy * dy
-            }
-            return distance(frames[a]) < distance(frames[b])
-        }
+        PetPlacement.nearestScreen(to: point, frames: frames)
     }
+}
+
+private final class CompanionPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
 }
 
 private final class ReplyPanel: NSPanel {
@@ -33,12 +28,14 @@ private final class PetDragView: NSHostingView<AnyView> {
     var onClick: (() -> Void)?
     var onMove: ((NSPoint) -> Void)?
     var onDragEnd: (() -> Void)?
+    var statusDescription: (() -> String)?
     override func hitTest(_ point: NSPoint) -> NSView? { bounds.contains(point) ? self : nil }
     override var acceptsFirstResponder: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
     override func accessibilityLabel() -> String? { "春秋蝉桌宠，点击展开回复，拖动改变位置" }
+    override func accessibilityValue() -> Any? { statusDescription?() }
     override func accessibilityChildren() -> [Any]? { [] }
     override func mouseDown(with event: NSEvent) {
         guard let window else { return }
@@ -59,11 +56,13 @@ final class PetWindowController: NSObject {
     private let reply: ReplyPanel
     private let defaults = UserDefaults.standard
     private let positionKey = "cn.zhiliao.public.preview.pet-position"
+    private let petSize = NSSize(width: 156, height: 174)
+    private var movingPet = false
     var isReplyVisible: Bool { reply.isVisible }
     var onReplyVisibility: ((Bool) -> Void)?
 
-    init(petView: AnyView, replyView: AnyView) {
-        pet = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 156, height: 174),
+    init(petView: AnyView, replyView: AnyView, statusDescription: (() -> String)? = nil) {
+        pet = CompanionPanel(contentRect: NSRect(x: 0, y: 0, width: 156, height: 174),
                       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         reply = ReplyPanel(contentRect: NSRect(x: 0, y: 0, width: 384, height: 550),
                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -79,6 +78,7 @@ final class PetWindowController: NSObject {
         reply.title = "春秋蝉回复气泡"
         reply.becomesKeyOnlyIfNeeded = false
         let drag = PetDragView(rootView: petView)
+        drag.statusDescription = statusDescription
         drag.setAccessibilityRole(.button)
         drag.setAccessibilityLabel("春秋蝉桌宠，点击展开回复，拖动改变位置")
         drag.onClick = { [weak self] in self?.toggleReply() }
@@ -95,9 +95,11 @@ final class PetWindowController: NSObject {
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(petMoved), name: NSWindow.didMoveNotification, object: pet)
     }
-    func show() { pet.orderFrontRegardless() }
+    deinit { NotificationCenter.default.removeObserver(self) }
+    func show() { reflow(); pet.orderFrontRegardless() }
     func hide() { hideReply(); pet.orderOut(nil) }
-    func toggleReply() { if reply.isVisible { hideReply() } else { focusReplyForEditing() } }
+    // Opening a candidate is informational; an explicit edit action requests focus.
+    func toggleReply() { if reply.isVisible { hideReply() } else { showReply() } }
     func showReply() {
         show(); placeReply(); reply.orderFrontRegardless(); onReplyVisibility?(true)
     }
@@ -106,6 +108,12 @@ final class PetWindowController: NSObject {
         showReply()
         NSApp.activate(ignoringOtherApps: true)
         reply.makeKeyAndOrderFront(nil)
+    }
+    func resetPosition() {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        movePet(to: PetPlacement.homeFrame(size: petSize, visible: screen.visibleFrame).origin)
+        savePosition()
+        show()
     }
     func moveToCorner(_ corner: Int) {
         guard let screen = screen(near: NSPoint(x: pet.frame.midX, y: pet.frame.midY)) else { return }
@@ -121,11 +129,11 @@ final class PetWindowController: NSObject {
         return PetWindowGeometry.nearestScreen(to: point, frames: screens.map(\.visibleFrame)).map { screens[$0] }
     }
     private func movePet(to origin: NSPoint) {
-        var frame = pet.frame; frame.origin = origin
-        if let screen = screen(near: NSPoint(x: frame.midX, y: frame.midY)) {
-            frame = PetWindowGeometry.clamped(frame, to: screen.visibleFrame)
-        }
+        let requested = NSRect(origin: origin, size: petSize)
+        guard let frame = PetPlacement.recovered(requested, visibleFrames: NSScreen.screens.map(\.visibleFrame)) else { return }
+        movingPet = true
         pet.setFrame(frame, display: true)
+        movingPet = false
         if reply.isVisible { placeReply() }
     }
     private func placeReply() {
@@ -134,5 +142,9 @@ final class PetWindowController: NSObject {
     }
     private func savePosition() { defaults.set([Double(pet.frame.minX), Double(pet.frame.minY)], forKey: positionKey) }
     @objc private func reflow() { movePet(to: pet.frame.origin); savePosition() }
-    @objc private func petMoved() { if reply.isVisible { placeReply() }; savePosition() }
+    @objc private func petMoved() {
+        guard !movingPet else { return }
+        movePet(to: pet.frame.origin)
+        savePosition()
+    }
 }

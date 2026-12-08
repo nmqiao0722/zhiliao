@@ -6,7 +6,7 @@
 
 <p align="center"><strong>你的语气，你来做主。</strong><br>微信回复工作台，与陪在桌面的春秋蝉。</p>
 
-<p align="center">原生 SwiftUI · macOS 14+ · Apple Silicon · Developer Preview</p>
+<p align="center">原生 SwiftUI · macOS 14+ · iOS / iPadOS 17+ · Developer Preview</p>
 
 <p align="center">
   <a href="https://github.com/nmqiao0722/zhiliao">GitHub 仓库</a> ·
@@ -24,6 +24,21 @@
 **先体验界面，再决定如何接入。** 公开版本默认运行隔离演示，不读取微信、不调用模型，也不会给任何人发送消息。真实微信连接仍属于开发预览，需要本机账号、依赖和系统权限适配。
 
 Zhiliao is a native macOS reply workspace with a floating cicada companion. The public demo uses synthetic conversations and does not access WeChat or send messages. Real WeChat integration remains experimental and requires a running Mac, local configuration, and explicit permissions.
+
+## v0.3：手机、表达库与小蝉
+
+- **原生 iPhone / iPad 预览**：手机底部标签、iPad 侧栏与详情，候选、接手、反馈和提示词共用同一套核心；[移动端构建与体验](docs/mobile.md)。
+- **我的表达库**：按适用联系人筛选、搜索、查看来源、修改、停用或删除认可的表达；停用保留内容，但不再作为参考。
+- **改稿可对照、可撤销**：恢复原候选前保留自己的文字，一键找回恢复前的版本；异步结果不能切走另一个编辑页。
+- **小蝉可安静陪伴**：安静/灵动、工作状态提示、找回位置和屏幕变化归位；[本轮参考与取舍](docs/product-research-2026-12.md)。
+
+手机端目前是原生开发预览。真实持续收发需要兼容的服务，真机安装需要自己的签名；Mac 关闭后的独立收发仍待部署验证。
+
+<p align="center">
+  <img src="docs/assets/mobile-iphone-home-v03.png" width="230" alt="智了 v0.3 原生 iPhone 首页">
+  <img src="docs/assets/mobile-ipad-home-v03.png" width="330" alt="智了 v0.3 原生 iPad 分栏首页">
+</p>
+<p align="center"><sub>v0.3 模拟器实拍，使用虚构联系人。更多编辑画面与运行方法见<a href="docs/mobile.md">移动端说明</a>。</sub></p>
 
 ## v0.2 更新
 
@@ -79,7 +94,7 @@ make test PYTHON=.venv/bin/python
 | 文件传输助手实发与同账号回执 | 已有一次本机验证记录；[查看证据与范围](docs/showcase.md#真实连接验证) |
 | 普通联系人持续自动回复 | 仍需真实环境持续验证，不承诺生产稳定性 |
 | 独立云端运行、电脑关机后收发 | 尚未实现 |
-| iPhone / iPad 原生客户端 | 尚未提供 |
+| iPhone / iPad 原生客户端 | 提供原生开发预览工程；真机签名与持续服务待完成 |
 
 真实模式连接的是 **Mac 上已登录的微信**。Mac、微信和智了需要保持运行并唤醒。勾选的个人联系人属于自动回复范围；已读与免打扰状态不作为排除条件。发送前仍需核对账号、联系人和输入内容，发送结果需核对回执。
 

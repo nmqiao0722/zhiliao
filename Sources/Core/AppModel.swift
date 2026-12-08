@@ -70,7 +70,7 @@ final class AppModel: ObservableObject {
          tokenStore: any CloudTokenStoring = KeychainTokenStore(),
          cicada: CicadaModel? = nil,
          makeClient: @escaping @Sendable (String, String) throws -> any CloudServing = { try CloudClient(url: $0, token: $1) },
-         makeLocalClient: @escaping @Sendable () throws -> any CloudServing = { try LocalWeChatClient() },
+         makeLocalClient: @escaping @Sendable () throws -> any CloudServing = { try LocalRuntimeFactory.make() },
          inspectLocal: @escaping @Sendable () -> LocalRuntimeReadiness = { .inspect() }) {
         self.defaults = defaults
         self.cicada = cicada ?? CicadaModel(defaults: defaults)
@@ -274,6 +274,18 @@ final class AppModel: ObservableObject {
         return true
     }
 
+    /// Called synchronously before the mobile scene becomes inactive. Remote
+    /// execution belongs to its server and is deliberately left untouched.
+    func pauseDemoForBackground() {
+        guard isDemo else { return }
+        let wasRunning = running
+        running = false
+        cancelDemoReplies()
+        cicada.sync(running: false, contacts: contacts)
+        persistDemo()
+        if wasRunning { notice = "演示已暂停，返回后由你重新开始。" }
+    }
+
     func toggleRunning() {
         guard !isBusy else { return }
         if isDemo && localConnectionAttempted {
@@ -364,6 +376,10 @@ final class AppModel: ObservableObject {
             drafts = [:]
             contacts = []
             cloudClient = client
+            // Leave demo mode before applying a different contact roster.
+            // Otherwise sync() would cancel and persist held demo cards as if
+            // the user had unchecked their synthetic contacts.
+            cicada.useCloud(client, running: status.state != "stopped")
             cloudConnected = true
             localConnected = false
             localConnectionAttempted = false
@@ -372,7 +388,6 @@ final class AppModel: ObservableObject {
             promptRevision = remotePrompt.revision
             if let remoteContacts { applyContacts(remoteContacts) }
             applyStatus(status)
-            cicada.useCloud(client, running: running)
             cicada.sync(running: running, contacts: contacts)
             notice = status.bound ? "云端已连接，完整聊天记录请在微信核对。" : "云端已连接，请先在云端管理页登录并绑定微信账号。"
         } catch {
@@ -415,13 +430,14 @@ final class AppModel: ObservableObject {
             let client = try makeLocalClient()
             candidate = client
             let status = try await client.status()
-            guard epoch == operationEpoch else { (client as? LocalWeChatClient)?.close(); return }
+            guard epoch == operationEpoch else { (client as? any LocalRuntimeServing)?.close(); return }
             guard status.mode == "local_wechat" else { throw CloudFailure.invalidResponse }
             let remotePrompt = try await client.prompt()
-            guard epoch == operationEpoch else { (client as? LocalWeChatClient)?.close(); return }
+            guard epoch == operationEpoch else { (client as? any LocalRuntimeServing)?.close(); return }
             let remoteContacts = status.bound ? try await client.contacts() : nil
-            guard epoch == operationEpoch else { (client as? LocalWeChatClient)?.close(); return }
+            guard epoch == operationEpoch else { (client as? any LocalRuntimeServing)?.close(); return }
             cloudClient = client
+            cicada.useCloud(client, running: status.state != "stopped", local: true)
             localConnected = true
             cloudConnected = true
             serverURL = ""
@@ -429,12 +445,11 @@ final class AppModel: ObservableObject {
             promptRevision = remotePrompt.revision
             if let remoteContacts { applyContacts(remoteContacts) }
             applyStatus(status)
-            cicada.useCloud(client, running: running, local: true)
             cicada.sync(running: running, contacts: contacts)
             notice = status.bound ? "本机微信已连接，已读取 \(contacts.count) 位好友、勾选 \(selectedCount) 人。点击启动后开始处理新消息。" : Self.localMessage(status.code)
             startLocalStatusPolling(client, epoch: operationEpoch)
         } catch {
-            (candidate as? LocalWeChatClient)?.close()
+            (candidate as? any LocalRuntimeServing)?.close()
             guard epoch == operationEpoch else { return }
             connectionLabel = "本机微信连接未完成"
             localCode = (error as? CloudFailure).flatMap {
@@ -490,7 +505,7 @@ final class AppModel: ObservableObject {
     }
 
     func testLocalConnection() async {
-        guard let client = cloudClient as? LocalWeChatClient, !isBusy, !running, !starting else { return }
+        guard let client = cloudClient as? any LocalRuntimeServing, !isBusy, !running, !starting else { return }
         isBusy = true
         defer { isBusy = false }
         do {
@@ -501,7 +516,7 @@ final class AppModel: ObservableObject {
     }
 
     func clearLocalQueue() async {
-        guard let client = cloudClient as? LocalWeChatClient, !isBusy else { return }
+        guard let client = cloudClient as? any LocalRuntimeServing, !isBusy else { return }
         isBusy = true
         defer { isBusy = false }
         do {
@@ -515,7 +530,7 @@ final class AppModel: ObservableObject {
         localStatusTask?.cancel(); localStatusTask = nil
         guard localConnected, let client = cloudClient else { return }
         _ = try? await client.setRunning(false)
-        (client as? LocalWeChatClient)?.close()
+        (client as? any LocalRuntimeServing)?.close()
     }
 
     func disconnect() {
@@ -525,7 +540,7 @@ final class AppModel: ObservableObject {
         }
         let wasLocal = localConnected
         localStatusTask?.cancel(); localStatusTask = nil
-        (cloudClient as? LocalWeChatClient)?.close()
+        (cloudClient as? any LocalRuntimeServing)?.close()
         epoch = UUID()
         cancelDemoReplies()
         cloudClient = nil
@@ -670,8 +685,10 @@ final class AppModel: ObservableObject {
     }
 
     private static var defaultPrompt: String {
+        #if os(macOS)
         if let url = Bundle.main.url(forResource: "system-v31", withExtension: "md"),
            let text = try? String(contentsOf: url, encoding: .utf8), !text.isEmpty { return text }
+        #endif
         return "你是我的聊天分身。只回复我勾选的个人联系人。语气自然、简短，可以分成一到三条消息。不了解的个人事实先询问，不编造行程、经历、关系或承诺。"
     }
 

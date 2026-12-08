@@ -43,11 +43,19 @@ class CardStore:
                 created REAL NOT NULL, UNIQUE(account,talker,source));
               CREATE TABLE IF NOT EXISTS feedback (
                 id TEXT PRIMARY KEY, peer TEXT NOT NULL, tag TEXT NOT NULL, rewrite TEXT NOT NULL,
-                scope TEXT NOT NULL, approved INTEGER NOT NULL, created REAL NOT NULL, revision INTEGER NOT NULL);
+                scope TEXT NOT NULL, approved INTEGER NOT NULL, created REAL NOT NULL, revision INTEGER NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1);
               CREATE TABLE IF NOT EXISTS snapshot_metadata (
                 name TEXT PRIMARY KEY, value INTEGER NOT NULL);
               INSERT OR IGNORE INTO snapshot_metadata(name,value) VALUES('revision',0);
             ''')
+            # Existing preview databases retain their approved examples. This
+            # migration runs in the same transaction as the schema inspection.
+            # sqlite3.executescript commits the context's initial transaction.
+            if not db.in_transaction:
+                db.execute('BEGIN IMMEDIATE')
+            if 'enabled' not in {row['name'] for row in db.execute('PRAGMA table_info(feedback)')}:
+                db.execute('ALTER TABLE feedback ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1')
         self.path.chmod(0o600)
     @contextmanager
     def db(self):
@@ -92,13 +100,27 @@ class CardStore:
             # Never evict an older held card just because other peers keep
             # arriving. The client treats a snapshot as the complete active set.
             rows=sorted(active+recent,key=lambda row:(row['created'],row['row_sequence']))
-            feedback=db.execute('SELECT * FROM feedback ORDER BY created DESC,rowid DESC LIMIT 200').fetchall()
+            feedback=db.execute('''SELECT f.*,c.name AS contact_name,c.incoming AS source_incoming,
+                c.candidates AS source_candidates,c.selected AS source_selected,c.chosen AS source_chosen,
+                c.revision AS source_revision
+                FROM feedback AS f LEFT JOIN cards AS c ON c.id=f.id
+                ORDER BY f.created DESC,f.rowid DESC LIMIT 200''').fetchall()
             server_time=self.clock()
         return {'items':[self.card(r) for r in rows],
-                'feedback':[{'id':r['id'],'peer':r['peer'],'tag':r['tag'],'rewrite':json.loads(r['rewrite']),
-                             'scope':r['scope'],'approved':bool(r['approved']),'created_at':r['created'],
-                             'revision':r['revision']} for r in reversed(feedback)],
+                'feedback':[self.feedback_row(r) for r in reversed(feedback)],
                 'server_time':server_time,'snapshot_revision':revision,'window_seconds':3,'running':running}
+    @staticmethod
+    def feedback_row(row):
+        value={'id':row['id'],'peer':row['peer'],'tag':row['tag'],'rewrite':json.loads(row['rewrite']),
+               'scope':row['scope'],'approved':bool(row['approved']),'created_at':row['created'],
+               'revision':row['revision'],'enabled':bool(row['enabled'])}
+        if row['source_revision'] is not None:
+            chosen=json.loads(row['source_chosen'])
+            candidates=json.loads(row['source_candidates'])
+            original=chosen or next((c['messages'] for c in candidates if c['id']==row['source_selected']),[])
+            value.update(contact_name=row['contact_name'][:160],source_incoming=row['source_incoming'][:2000],
+                         source_messages=[part[:2000] for part in original[:3]],source_revision=row['source_revision'])
+        return value
     def decide(self, body, *, running):
         if not running: raise LocalError('cicada_stopped')
         if not isinstance(body,dict) or type(body.get('revision')) is not int:
@@ -158,7 +180,10 @@ class CardStore:
         self.reset_uncommitted()
     def feedback(self, body):
         if (not isinstance(body,dict) or body.get('approved') is not True or body.get('tag') not in TAGS
-                or body.get('scope') not in {'peer','general'} or type(body.get('revision')) is not int):
+                or body.get('scope') not in {'peer','general'} or type(body.get('revision')) is not int
+                or (body.get('enabled') is not None and type(body['enabled']) is not bool)
+                or (body.get('feedback_revision') is not None and
+                    (type(body['feedback_revision']) is not int or body['feedback_revision']<0))):
             raise LocalError('invalid_cicada_feedback')
         rewrite=body.get('rewrite')
         if rewrite!=[]: rewrite=messages(rewrite)
@@ -166,15 +191,21 @@ class CardStore:
             card=db.execute('SELECT * FROM cards WHERE id=?',(body.get('id'),)).fetchone()
             if not card or card['state'] not in TERMINAL or card['revision']!=body['revision']:
                 raise LocalError('cicada_changed')
-            old=db.execute('SELECT revision FROM feedback WHERE id=?',(card['id'],)).fetchone()
-            db.execute('INSERT OR REPLACE INTO feedback VALUES(?,?,?,?,?,?,?,?)',
+            old=db.execute('SELECT revision,enabled,created FROM feedback WHERE id=?',(card['id'],)).fetchone()
+            expected=body.get('feedback_revision')
+            if expected is not None and expected!=(old['revision'] if old else 0):
+                raise LocalError('cicada_feedback_changed','这条表达已被更新，请刷新后再保存；改稿可以继续保留。')
+            enabled=body.get('enabled')
+            if enabled is None: enabled=bool(old['enabled']) if old else True
+            db.execute('''INSERT OR REPLACE INTO feedback
+                       (id,peer,tag,rewrite,scope,approved,created,revision,enabled) VALUES(?,?,?,?,?,?,?,?,?)''',
                        (card['id'],card['peer'],body['tag'],json.dumps(rewrite,ensure_ascii=False),body['scope'],1,
-                        self.clock(),old['revision']+1 if old else 1))
+                        old['created'] if old else self.clock(),old['revision']+1 if old else 1,int(enabled)))
     def remove_feedback(self, identifier):
         with self.db() as db: db.execute('DELETE FROM feedback WHERE id=?',(identifier,))
     def examples(self, peer):
         with self.db() as db:
-            rows=db.execute("SELECT rewrite FROM feedback WHERE approved=1 AND rewrite!='[]' AND (scope='general' OR peer=?) ORDER BY created DESC LIMIT 2",(peer,)).fetchall()
+            rows=db.execute("SELECT rewrite FROM feedback WHERE approved=1 AND enabled=1 AND rewrite!='[]' AND (scope='general' OR peer=?) ORDER BY created DESC,rowid DESC LIMIT 2",(peer,)).fetchall()
         return [json.loads(row['rewrite']) for row in rows]
     def counts(self):
         with self.db() as db: rows=db.execute('SELECT state,COUNT(*) AS n FROM cards GROUP BY state').fetchall()

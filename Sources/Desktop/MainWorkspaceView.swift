@@ -157,7 +157,7 @@ struct MainWorkspaceView: View {
                     Circle().fill(app.running ? Color.green.opacity(0.8) : PetTheme.muted).frame(width: 5, height: 5)
                     Text(app.sourceLabel).font(.system(size: 10))
                     Spacer()
-                    Text("v0.2").font(.system(size: 10, design: .monospaced))
+                    Text("v0.3").font(.system(size: 10, design: .monospaced))
                 }.foregroundStyle(PetTheme.muted)
             }.padding(17).background(.white.opacity(0.025), in: RoundedRectangle(cornerRadius: 12))
                 .padding(12)
@@ -194,7 +194,7 @@ struct MainWorkspaceView: View {
         case .contacts: contacts
         case .prompt: promptEditor
         case .replies, .growth, .connection:
-            DesktopReplyView(app: app, model: cicada, workspace: replyUI,
+            DesktopReplyView(app: app, model: cicada, workspace: replyUI, pet: pet,
                              dismiss: { navigation.selection = .overview },
                              requestEditingFocus: focusEditing,
                              initialSection: navigation.selection == .growth ? 1 : (navigation.selection == .connection ? 2 : 0),

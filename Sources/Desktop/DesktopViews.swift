@@ -17,30 +17,73 @@ private enum PetArt {
     static let front = load("cicada-wing-front")
 }
 
+@MainActor
 struct DesktopPetView: View {
     @ObservedObject var model: CicadaModel
+    @ObservedObject var presence: PetPresence
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var still: Bool { reduceMotion || presence.quietMotion }
+    private var status: Status { Self.status(for: model) }
+
+    private enum Status {
+        case ready, waiting, working, check, idle, resting
+        var label: String {
+            switch self {
+            case .ready: return "候选就绪"
+            case .waiting: return "等待处理"
+            case .working: return "正在处理"
+            case .check: return "需要核对"
+            case .idle: return "等待来信"
+            case .resting: return "陪伴中"
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .ready: return "text.bubble.fill"
+            case .waiting, .working: return "hourglass"
+            case .check: return "exclamationmark.circle.fill"
+            case .idle, .resting: return "leaf.fill"
+            }
+        }
+        var tint: Color { self == .check ? .orange : PetTheme.gold }
+    }
+
+    private static func status(for model: CicadaModel) -> Status {
+        if model.cards.contains(where: { $0.state == "error" }) { return .check }
+        if model.cards.contains(where: { $0.isActionable }) { return .ready }
+        if model.isBusy || model.cards.contains(where: { $0.state == "submitting" }) { return .working }
+        if model.cards.contains(where: { $0.state == "paused" }) { return .waiting }
+        return model.running ? .idle : .resting
+    }
+
+    static func statusDescription(for model: CicadaModel) -> String {
+        let label = status(for: model).label
+        return model.pendingCount > 0 ? "\(label)，\(model.pendingCount) 条待处理" : label
+    }
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: reduceMotion ? 1 : (model.pendingCount > 0 ? 1 / 24 : 1 / 12))) { context in
+        TimelineView(.animation(minimumInterval: status == .ready ? 1 / 24 : 1 / 12, paused: still)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
-            let floating = reduceMotion ? 0 : sin(t * (model.pendingCount > 0 ? 4.5 : 1.5))
+            let active = status == .ready
+            let floating = still ? 0 : sin(t * (active ? 4.5 : 1.5))
             ZStack(alignment: .topTrailing) {
                 if let sprite = PetArt.full {
                     ZStack {
                         if let body = PetArt.body, let back = PetArt.back, let front = PetArt.front {
                             Image(nsImage: body).resizable().scaledToFit()
                             Image(nsImage: back).resizable().scaledToFit()
-                                .rotation3DEffect(.degrees(reduceMotion ? 0 : sin(t * (model.pendingCount > 0 ? 18 : 3)) * (model.pendingCount > 0 ? 12 : 2)),
+                                .rotation3DEffect(.degrees(still ? 0 : sin(t * (active ? 18 : 3)) * (active ? 12 : 2)),
                                                   axis: (x: 0, y: 1, z: 0), anchor: UnitPoint(x: 0.43, y: 0.25), perspective: 0.12)
                             Image(nsImage: front).resizable().scaledToFit()
-                                .rotation3DEffect(.degrees(reduceMotion ? 0 : sin(t * (model.pendingCount > 0 ? 18 : 3) + 0.3) * (model.pendingCount > 0 ? -12 : -2)),
+                                .rotation3DEffect(.degrees(still ? 0 : sin(t * (active ? 18 : 3) + 0.3) * (active ? -12 : -2)),
                                                   axis: (x: 0, y: 1, z: 0), anchor: UnitPoint(x: 0.56, y: 0.26), perspective: 0.12)
                         } else { Image(nsImage: sprite).resizable().scaledToFit() }
                     }
                         .padding(10)
-                        .rotationEffect(.degrees(floating * (model.pendingCount > 0 ? 3 : 1)))
+                        .rotationEffect(.degrees(floating * (active ? 3 : 1)))
                         .offset(y: floating * 3)
-                        .shadow(color: PetTheme.gold.opacity(model.pendingCount > 0 ? 0.35 : 0.10), radius: 7)
+                        .shadow(color: status.tint.opacity(active ? 0.35 : 0.10), radius: 7)
                 }
                 if model.pendingCount > 0 {
                     Text("\(model.pendingCount)")
@@ -51,15 +94,15 @@ struct DesktopPetView: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                Text(model.pendingCount > 0 ? "有话等你看" : "春秋蝉")
+                Label(status.label, systemImage: status.symbol)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(PetTheme.gold)
+                    .foregroundStyle(status.tint)
                     .padding(.horizontal, 9).padding(.vertical, 4)
                     .background(.black.opacity(0.7), in: Capsule())
             }
         }
         .accessibilityLabel("春秋蝉桌宠，点击展开回复，拖动改变位置")
-        .accessibilityValue(model.pendingCount > 0 ? "\(model.pendingCount) 条待处理" : "等待来信")
+        .accessibilityValue(Self.statusDescription(for: model))
     }
 }
 
@@ -67,6 +110,7 @@ struct DesktopReplyView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var model: CicadaModel
     @ObservedObject var workspace: ReplyWorkspace
+    @ObservedObject var pet: PetPresence
     let dismiss: () -> Void
     let requestEditingFocus: () -> Void
     @State private var section = 0
@@ -179,12 +223,13 @@ struct DesktopReplyView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             if let initialSection { section = initialSection }
-            workspace.reconcile(cards: model.cards)
+            workspace.reconcile(cards: model.cards, feedback: model.feedback)
         }
         .onChange(of: initialSection) { _, value in if let value { section = value } }
         .onChange(of: model.cards) { _, cards in
-            workspace.reconcile(cards: cards)
+            workspace.reconcile(cards: cards, feedback: model.feedback)
         }
+        .onChange(of: model.feedback) { _, rows in workspace.reconcile(cards: model.cards, feedback: rows) }
     }
 
     private func cardView(_ card: CicadaCard) -> some View {
@@ -238,7 +283,7 @@ struct DesktopReplyView: View {
                 if !card.error.isEmpty { Text(card.error).font(.caption).foregroundStyle(.orange) }
                 if ["sent", "cancelled", "error"].contains(card.state) {
                     Button("这句像不像我") {
-                        feedbackID = card.id; rewrite = ""; approved = false; general = false
+                        workspace.openFeedback(id: card.id, cards: model.cards, feedback: model.feedback)
                         selectSection(1); requestEditingFocus()
                     }.font(.caption).foregroundStyle(PetTheme.gold)
                         .accessibilityIdentifier("feedback-\(card.id)")
@@ -248,9 +293,10 @@ struct DesktopReplyView: View {
     }
 
     private func beginEdit(_ card: CicadaCard) {
+        let request = workspace.beginEditingRequest()
         Task { @MainActor in
-            if await model.beginEditing(cardID: card.id) {
-                let current = model.cards.first { $0.id == card.id } ?? card
+            if await model.beginEditing(cardID: card.id), workspace.ownsEditingRequest(request),
+               let current = model.cards.first(where: { $0.id == card.id && $0.state == "editing" }) {
                 editText = editDrafts[card.id] ?? (current.chosenMessages.isEmpty
                             ? current.candidates.first(where: { $0.id == current.selectedID })?.messages ?? []
                             : current.chosenMessages).joined(separator: "\n")
@@ -265,14 +311,32 @@ struct DesktopReplyView: View {
             HStack {
                 Text("给 \(card.contactName)").font(.headline)
                 Spacer()
-                Button("返回候选") { editingID = nil }
+                Button("返回候选") { workspace.cancelPendingEditingRequest(); editingID = nil }
             }
             Label("这条自动发送已暂停", systemImage: "pause.circle").font(.caption).foregroundStyle(PetTheme.gold)
             Text(card.incoming).font(.subheadline).foregroundStyle(PetTheme.muted)
+            DisclosureGroup("对照原候选") {
+                ForEach(card.candidates) { candidate in
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(candidate.messages.enumerated()), id: \.offset) { _, message in
+                            Text(message).font(.caption).textSelection(.enabled)
+                        }
+                        Button("恢复这版，保留当前改稿") {
+                            _ = workspace.restoreCandidate(cardID: card.id, messages: candidate.messages)
+                        }.font(.caption).foregroundStyle(PetTheme.gold)
+                    }.padding(.vertical, 7)
+                }
+            }.font(.caption).disabled(model.isBusy(for: card.id))
+            if workspace.canUndoCandidateRestore(cardID: card.id) {
+                Button("撤销恢复，找回刚才的改稿") { _ = workspace.undoCandidateRestore(cardID: card.id) }
+                    .font(.caption).foregroundStyle(PetTheme.gold)
+                    .accessibilityIdentifier("undo-candidate-restore")
+            }
             TextEditor(text: Binding(get: { editText }, set: { editText = $0; editDrafts[card.id] = $0 }))
                 .font(.body).scrollContentBackground(.hidden)
                 .frame(minHeight: 160).padding(8).background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityLabel("编辑回复，每行一条")
+                .disabled(model.isBusy(for: card.id))
             Text("每行一条，最多三条。收起气泡也不会恢复倒计时。")
                 .font(.caption).foregroundStyle(PetTheme.muted)
             if app.demoVisible {
@@ -280,11 +344,23 @@ struct DesktopReplyView: View {
                     .font(.caption2).foregroundStyle(PetTheme.muted)
             }
             HStack {
-                Button("这条不发") { Task { await model.cancel(cardID: card.id); editingID = nil } }
+                Button("这条不发") {
+                    let id = card.id
+                    Task {
+                        await model.cancel(cardID: id)
+                        if editingID == id, model.cards.first(where: { $0.id == id })?.state == "cancelled" {
+                            editingID = nil
+                        }
+                    }
+                }.disabled(model.isBusy(for: card.id))
                 Spacer()
                 Button("确认发送") {
-                    Task { if await model.submitEdit(cardID: card.id, messages: lines(editText)) {
-                        editingID = nil; editDrafts.removeValue(forKey: card.id)
+                    let id = card.id
+                    let submitted = editText
+                    let messages = lines(submitted)
+                    Task { if await model.submitEdit(cardID: id, messages: messages) {
+                        if editingID == id && editText == submitted { editingID = nil }
+                        editDrafts.removeValue(forKey: id)
                     } }
                 }.disabled(!model.running || model.isBusy(for: card.id))
                     .foregroundStyle(PetTheme.gold)
@@ -292,48 +368,10 @@ struct DesktopReplyView: View {
         }
     }
 
-    @ViewBuilder private var growthPane: some View {
-        if let id = feedbackID, let card = model.cards.first(where: { $0.id == id }) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack { Text("改一句，更像你").font(.headline); Spacer(); Button("返回") { feedbackID = nil } }
-                Text("\(card.contactName)：\(card.incoming)").font(.caption).foregroundStyle(PetTheme.muted)
-                Picker("问题", selection: $workspace.tag) {
-                    ForEach(["not_me", "too_preachy", "too_long", "repetitive", "good"], id: \.self) { key in
-                        Text(CicadaFeedback.tagLabels[key] ?? key).tag(key)
-                    }
-                }
-                TextEditor(text: $workspace.rewrite).frame(minHeight: 115).scrollContentBackground(.hidden)
-                    .padding(8).background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
-                    .accessibilityLabel("本人认可的改稿，每行一条")
-                Toggle("作为通用表达参考", isOn: $workspace.general).font(.caption)
-                Toggle(rewrite.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                       ? "确认只记录问题，不学习模型原话" : "这是我认可的说法，可用于后续参考", isOn: $workspace.approved)
-                    .font(.caption)
-                Button("保存反馈") {
-                    Task {
-                        let value = rewrite.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if await model.recordFeedback(cardID: id, tag: tag, rewrite: value.isEmpty ? [] : lines(value),
-                                                      scope: general ? "general" : "peer", approved: approved) {
-                            feedbackID = nil
-                        }
-                    }
-                }.disabled(!approved || model.isBusy(for: id)).foregroundStyle(PetTheme.gold)
-            }
-        } else {
-            Text("\(model.approvedExampleCount) 条已认可的表达").font(.headline)
-            Text("只参考你明确认可的改稿，不把自动回复当作你的风格。")
-                .font(.caption).foregroundStyle(PetTheme.muted)
-            ForEach(Array(model.feedback.reversed())) { row in
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("\(row.tagLabel) · \(row.scope == "general" ? "通用" : "仅这个联系人")").font(.caption).foregroundStyle(PetTheme.gold)
-                    ForEach(Array(row.rewrite.enumerated()), id: \.offset) { _, text in Text(text).font(.subheadline) }
-                    Button("撤回这条参考") { Task { _ = await model.removeFeedback(id: row.id) } }
-                        .font(.caption).disabled(model.isBusy(for: row.id))
-                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
-            }
-            if model.feedback.isEmpty { Text("从已发回复的“这句像不像我”开始") .font(.subheadline).padding(.top, 12) }
-        }
+    private var growthPane: some View {
+        ExpressionLibraryPanel(app: app, model: model, workspace: workspace,
+                               requestEditingFocus: requestEditingFocus,
+                               showReplies: { selectSection(0) })
     }
 
     private var settingsPane: some View {
@@ -341,6 +379,11 @@ struct DesktopReplyView: View {
             Text("主界面与桌宠共用一个智了").font(.headline)
             Text("拖动知了调整位置，右上角关闭只收起气泡。主界面可以显示或隐藏桌宠，退出智了会一起关闭。")
                 .font(.caption).foregroundStyle(PetTheme.muted)
+            Toggle("安静陪伴，减少翅膀与摇摆", isOn: $pet.quietMotion)
+                .font(.caption).accessibilityIdentifier("pet-quiet-mode")
+            Button("找回春秋蝉") { pet.findPet() }
+                .font(.caption).foregroundStyle(PetTheme.gold)
+                .accessibilityIdentifier("pet-find")
             Divider()
             Text("本机微信").font(.subheadline.weight(.medium))
             Text(app.connectionLabel).font(.caption).foregroundStyle(PetTheme.gold)

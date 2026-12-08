@@ -51,6 +51,7 @@ struct LocalRuntimeReadiness: Equatable, Sendable {
     }
 
     static func inspect(runtimeURL: URL? = nil, executableURL: URL? = nil) -> LocalRuntimeReadiness {
+        #if os(macOS)
         let runtime = runtimeURL ?? Bundle.main.resourceURL?.appendingPathComponent("Runtime", isDirectory: true)
         let fileManager = FileManager.default
         var directory: ObjCBool = false
@@ -76,5 +77,10 @@ struct LocalRuntimeReadiness: Equatable, Sendable {
             LocalReadinessCheck(id: "python", title: "Python 运行环境", detail: hasPython ? "已找到可执行的 Python" : "尚未找到可用的执行环境", isReady: hasPython),
             LocalReadinessCheck(id: "worker", title: "微信连接程序", detail: hasWorker ? "已找到连接程序" : "尚未找到完整的连接程序", isReady: hasWorker),
         ])
+        #else
+        return LocalRuntimeReadiness(checks: [
+            LocalReadinessCheck(id: "mobile", title: "原生移动端", detail: "手机与 iPad 可体验离线演示，或连接你配置的远程服务。", isReady: false)
+        ])
+        #endif
     }
 }

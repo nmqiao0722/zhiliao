@@ -135,11 +135,13 @@ final class LocalWeChatClientTests: XCTestCase {
     }
 
     func testTimeoutIsBoundedAndRetiresPotentiallyMutatedConnection() async throws {
-        let (client, _) = try client(timeout: 0.2)
+        // Startup uses the fixture's normal budget; only the delayed mutation
+        // gets a short deadline, so cold interpreter scheduling is not the test.
+        let (client, _) = try client()
         _ = try await client.status()
         let before = Date()
         do {
-            _ = try await client.perform(action: "permissions", body: ["delay": .number(2)])
+            _ = try await client.perform(action: "permissions", body: ["delay": .number(2)], timeout: 0.2)
             XCTFail("Expected timeout")
         } catch { XCTAssertEqual(error as? CloudFailure, .server("local_request_timeout")) }
         XCTAssertLessThan(Date().timeIntervalSince(before), 1.5)

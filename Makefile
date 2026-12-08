@@ -1,6 +1,6 @@
 PYTHON ?= python3
 
-.PHONY: build demo test test-swift test-python
+.PHONY: build demo test test-swift test-python mobile-build mobile-test-phone mobile-test-pad
 
 build:
 	bash tools/build.sh
@@ -15,3 +15,12 @@ test-swift:
 
 test-python:
 	$(PYTHON) -m unittest discover -s Backend/Tests -p 'test_*.py' -v
+
+mobile-build:
+	tools/mobile-build.sh
+
+mobile-test-phone:
+	tools/mobile-test.sh phone -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 300
+
+mobile-test-pad:
+	tools/mobile-test.sh pad -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 300

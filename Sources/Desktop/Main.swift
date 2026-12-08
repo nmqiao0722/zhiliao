@@ -17,12 +17,17 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         app = AppModel()
-        let reply = DesktopReplyView(app: app, model: app.cicada, workspace: replyUI,
+        let reply = DesktopReplyView(app: app, model: app.cicada, workspace: replyUI, pet: presence,
                                     dismiss: { [weak self] in self?.windows.hideReply() },
                                     requestEditingFocus: { [weak self] in self?.windows.focusReplyForEditing() },
                                     openWorkspace: { [weak self] in self?.openWorkspace(.replies) },
                                     openPrompt: { [weak self] in self?.openWorkspace(.prompt) })
-        windows = PetWindowController(petView: AnyView(DesktopPetView(model: app.cicada)), replyView: AnyView(reply))
+        windows = PetWindowController(petView: AnyView(DesktopPetView(model: app.cicada, presence: presence)),
+                                      replyView: AnyView(reply),
+                                      statusDescription: { [weak self] in
+                                          guard let self else { return "陪伴中" }
+                                          return DesktopPetView.statusDescription(for: self.app.cicada)
+                                      })
         let workspace = MainWorkspaceView(app: app, pet: presence, navigation: navigation, replyUI: replyUI,
                                           showReplyBubble: { [weak self] in self?.expand() },
                                           focusEditing: { [weak self] in self?.showMain() })
@@ -42,6 +47,12 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
         }
         installKeyboardMenu()
         installMenu()
+        presence.$quietMotion.receive(on: RunLoop.main).sink { [weak self] _ in
+            self?.refreshMotionMenuState()
+        }.store(in: &subscriptions)
+        NotificationCenter.default.publisher(for: .zhiliaoFindPet, object: presence).sink { [weak self] _ in
+            self?.windows.resetPosition()
+        }.store(in: &subscriptions)
         if presence.enabled { windows.show() }
         showMain()
         app.cicada.$cards.receive(on: RunLoop.main).sink { [weak self] cards in
@@ -81,6 +92,9 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
         for (title, action) in [("显示桌宠", #selector(showPet)), ("隐藏桌宠", #selector(hidePet)), ("展开回复气泡", #selector(expand))] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; petMenu.addItem(item)
         }
+        addMotionItems(to: petMenu)
+        let find = NSMenuItem(title: "找回春秋蝉", action: #selector(findPet), keyEquivalent: "")
+        find.target = self; petMenu.addItem(find)
         let location = NSMenuItem(); location.title = "桌宠位置"; location.submenu = positionMenu(); petMenu.addItem(location)
         petItem.submenu = petMenu
         main.addItem(petItem)
@@ -94,6 +108,25 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
             item.target = self; item.tag = index; menu.addItem(item)
         }
         return menu
+    }
+
+    private func addMotionItems(to menu: NSMenu) {
+        for (index, title) in ["灵动陪伴", "安静陪伴"].enumerated() {
+            let item = NSMenuItem(title: title, action: #selector(setMotion(_:)), keyEquivalent: "")
+            item.target = self; item.tag = index; menu.addItem(item)
+        }
+    }
+
+    private func refreshMotionMenuState() {
+        func update(_ menu: NSMenu?) {
+            for item in menu?.items ?? [] {
+                if item.action == #selector(setMotion(_:)) {
+                    item.state = (item.tag == 1) == presence.quietMotion ? .on : .off
+                }
+                if let submenu = item.submenu { update(submenu) }
+            }
+        }
+        update(NSApp.mainMenu); update(statusItem?.menu)
     }
 
     private func installMenu() {
@@ -114,6 +147,8 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
         add("展开回复气泡", #selector(expand))
         add("显示桌宠", #selector(showPet))
         add("隐藏桌宠", #selector(hidePet))
+        addMotionItems(to: menu)
+        add("找回春秋蝉", #selector(findPet))
         let location = NSMenuItem(); location.title = "桌宠位置"; location.submenu = positionMenu(); menu.addItem(location)
         menu.addItem(.separator())
         add("刷新微信连接", #selector(refreshLocal))
@@ -134,6 +169,8 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
     }
     @objc private func showPet() { presence.enabled = true; windows.show() }
     @objc private func hidePet() { presence.enabled = false; windows.hide() }
+    @objc private func setMotion(_ sender: NSMenuItem) { presence.quietMotion = sender.tag == 1 }
+    @objc private func findPet() { presence.findPet() }
     @objc private func position(_ sender: NSMenuItem) { presence.enabled = true; windows.moveToCorner(sender.tag); windows.show() }
     @objc private func demo() {
         guard app.isDemo else { expand(); return }

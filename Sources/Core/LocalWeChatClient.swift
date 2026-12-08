@@ -1,52 +1,10 @@
+#if os(macOS)
 import Foundation
 import Darwin
 
-/// Values returned by local-only maintenance operations. No backend error text is surfaced.
-enum LocalJSONValue: Codable, Equatable, Sendable {
-    case object([String: LocalJSONValue]), array([LocalJSONValue]), string(String)
-    case number(Double), bool(Bool), null
-
-    init(from decoder: Decoder) throws {
-        let value = try decoder.singleValueContainer()
-        if value.decodeNil() { self = .null }
-        else if let decoded = try? value.decode(Bool.self) { self = .bool(decoded) }
-        else if let decoded = try? value.decode(String.self) { self = .string(decoded) }
-        else if let decoded = try? value.decode(Double.self) { self = .number(decoded) }
-        else if let decoded = try? value.decode([String: LocalJSONValue].self) { self = .object(decoded) }
-        else { self = .array(try value.decode([LocalJSONValue].self)) }
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var value = encoder.singleValueContainer()
-        switch self {
-        case .object(let item): try value.encode(item)
-        case .array(let item): try value.encode(item)
-        case .string(let item): try value.encode(item)
-        case .number(let item): try value.encode(item)
-        case .bool(let item): try value.encode(item)
-        case .null: try value.encodeNil()
-        }
-    }
-
-    var stringValue: String? { if case .string(let value) = self { return value }; return nil }
-    var boolValue: Bool? { if case .bool(let value) = self { return value }; return nil }
-    var numberValue: Double? { if case .number(let value) = self { return value }; return nil }
-}
-
-struct LocalOperationResult: Decodable, Equatable, Sendable {
-    let values: [String: LocalJSONValue]
-    var ok: Bool? { values["ok"]?.boolValue }
-    var code: String? { values["code"]?.stringValue }
-    var message: String? { values["message"]?.stringValue }
-
-    init(from decoder: Decoder) throws {
-        values = try decoder.singleValueContainer().decode([String: LocalJSONValue].self)
-    }
-}
-
 /// A single owned Python runtime, reached only by stdio. It does not open a port or
 /// connect a cloud service. Construction is cheap; the first explicit request launches it.
-final class LocalWeChatClient: CloudServing, @unchecked Sendable {
+final class LocalWeChatClient: LocalRuntimeServing, @unchecked Sendable {
     let baseURL: URL
     private let transport: LocalIPCTransport
     private let longOperationTimeout: TimeInterval
@@ -354,3 +312,5 @@ private final class LocalIPCTransport: @unchecked Sendable {
         }
     }
 }
+
+#endif

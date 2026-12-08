@@ -28,3 +28,8 @@ owner-profile.json
 selected-contacts/
 pending-replies.jsonl
 delivery-receipts*
+xcuserdata/
+*.xcuserstate
+DerivedData/
+*.xcresult/
+*.xcarchive/

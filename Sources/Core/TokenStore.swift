@@ -8,8 +8,13 @@ protocol CloudTokenStoring {
 
 /// A separate keychain item for this mobile app; never reads another app's credentials.
 struct KeychainTokenStore: CloudTokenStoring {
-    private let service = "cn.zhiliao.public.preview.control"
-    private let account = "explicit-cloud-connection"
+    private let service: String
+    private let account: String
+
+    init(service: String = "cn.zhiliao.public.preview.control", account: String = "explicit-cloud-connection") {
+        self.service = service
+        self.account = account
+    }
 
     func save(_ token: String) throws {
         let query = itemQuery

@@ -211,4 +211,23 @@ final class LocalAppModelTests: XCTestCase {
         XCTAssertFalse(model.contacts.isEmpty)
         XCTAssertEqual(model.actionTitle, "开始演示")
     }
+
+    @MainActor
+    func testSuccessfulLocalConnectionDoesNotCancelStoredHeldDemoCard() async throws {
+        let defaults = defaults()
+        let service = NativeTestService()
+        let cicada = CicadaModel(defaults: defaults, now: { 100 }, automatic: false)
+        let model = AppModel(defaults: defaults, tokenStore: NativeTestTokenStore(), cicada: cicada,
+                             makeLocalClient: { service }, inspectLocal: { readyLocalRuntime() })
+        model.startPairDemo()
+        let id = try XCTUnwrap(cicada.cards.first?.id)
+        let held = await cicada.beginEditing(cardID: id)
+        XCTAssertTrue(held)
+        await model.connectLocal()
+        XCTAssertTrue(model.localConnected)
+        model.disconnect()
+        XCTAssertTrue(model.demoVisible)
+        XCTAssertEqual(cicada.cards.first(where: { $0.id == id })?.state, "editing")
+        XCTAssertFalse(model.running)
+    }
 }

@@ -17,6 +17,7 @@ enum CloudFailure: Error, LocalizedError, Equatable {
         case .server(let code):
             switch code {
             case "cicada_changed", "cicada_not_ready": return "这条候选已更新或已发送，请刷新后核对；你的编辑稿不会自动覆盖新消息。"
+            case "cicada_feedback_changed": return "这条表达已被更新，请刷新后再保存；你的改稿可以继续保留。"
             case "cicada_stopped": return "自动回复已暂停，请先核对运行状态。"
             case "cicada_unavailable": return "这条消息暂时无法操作，请刷新后核对。"
             case "cicada_snapshot_capacity": return "未处理候选超过当前显示上限，请先暂停自动回复并处理已有候选；系统没有丢弃这些消息。"
