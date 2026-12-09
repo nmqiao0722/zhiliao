@@ -28,7 +28,8 @@ final class FirstRunGuideTests: XCTestCase {
         first.previous()
         XCTAssertEqual(first.stepIndex, 0)
         for _ in 0..<5 { first.next() }
-        XCTAssertEqual(first.stepIndex, 2)
+        XCTAssertEqual(first.step, .setup)
+        XCTAssertEqual(first.stepIndex, first.stepCount - 1)
         let reopened = FirstRunGuide(defaults: store)
         XCTAssertTrue(reopened.isPresented)
         XCTAssertEqual(reopened.stepIndex, 0)

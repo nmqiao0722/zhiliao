@@ -162,11 +162,12 @@ final class AppModel: ObservableObject {
         notice = running ? "已加入所选联系人的模拟来信，回复会分别生成。" : "已加入模拟来信；当前演示未运行。"
     }
 
-    func startPairDemo() {
+    func startPairDemo(holdForPractice: Bool = false) {
         guard demoVisible else { notice = "请先回到离线演示，再体验模拟来信。"; return }
+        guard selectedCount > 0 else { notice = "请先勾选一位模拟联系人。"; return }
         if !running { toggleRunning() }
         guard running else { return }
-        cicada.simulate()
+        cicada.simulate(holdForPractice: holdForPractice)
     }
 
     func setSelected(_ id: String, _ selected: Bool) {

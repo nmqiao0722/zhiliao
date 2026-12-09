@@ -181,28 +181,36 @@ final class CicadaModel: ObservableObject {
         cards = []; feedback = []; running = false; notice = "春秋蝉演示已重置"
     }
 
-    func simulate() {
+    func simulate(holdForPractice: Bool = false) {
         guard isDemo else { notice = "云端模式只处理真实来信，不加入演示消息"; return }
         guard running else { notice = "请先开始演示，再添加模拟来信"; return }
-        let selected = people.filter(\.isSelected).prefix(2)
+        let selected = people.filter(\.isSelected)
         guard !selected.isEmpty else { notice = "请先勾选模拟联系人"; return }
-        for (index, person) in selected.enumerated() {
+        let occupied = Set(cards.filter { ["ready", "editing", "paused", "submitting"].contains($0.state) }.map(\.peer))
+        let recipients = selected.filter { !holdForPractice || !occupied.contains($0.id) }.prefix(2)
+        guard !recipients.isEmpty else {
+            notice = "已选联系人有待处理回复，可以先处理现有回复"
+            return
+        }
+        for (index, person) in recipients.enumerated() {
             let input = index == 0 ? "这猫把我包当窝了" : "行吧那我回家洗"
             onDemoIncoming?(person.id, input)
-            receiveDemo(peer: person.id, name: person.name, incoming: input)
+            receiveDemo(peer: person.id, name: person.name, incoming: input, holdForPractice: holdForPractice)
         }
-        notice = "\(selected.count) 位联系人的候选已分别入队，不操作将默认发送"
+        notice = holdForPractice ? nil : "\(recipients.count) 位联系人的候选已分别入队，不操作将默认发送"
     }
 
     /// Preset generation is deterministic and is never called a DeepSeek result.
-    func receiveDemo(peer: String, name: String, incoming: String) {
+    func receiveDemo(peer: String, name: String, incoming: String, holdForPractice: Bool = false) {
         guard isDemo, running, people.contains(where: { $0.id == peer && $0.isSelected }), !incoming.isEmpty else { return }
         let candidates = demoCandidates(peer: peer, incoming: incoming)
         let occupied = cards.contains { $0.peer == peer && ["ready", "editing", "paused", "submitting"].contains($0.state) }
+        guard !holdForPractice || !occupied else { return }
+        let state = holdForPractice ? "editing" : (occupied ? "paused" : "ready")
         cards.append(CicadaCard(id: UUID().uuidString, peer: peer, contactName: name, incoming: incoming,
                                 candidates: candidates, selectedID: candidates[0].id,
-                                state: occupied ? "paused" : "ready", revision: 1,
-                                deadline: occupied ? nil : now() + 3, chosenMessages: [], error: ""))
+                                state: state, revision: 1,
+                                deadline: state == "ready" ? now() + 3 : nil, chosenMessages: [], error: ""))
         if cards.count > 200 {
             let protected = Set(feedback.map(\.id))
             let recent = Set(cards.filter { ["sent", "cancelled", "error"].contains($0.state) }.suffix(100).map(\.id))

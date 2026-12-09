@@ -17,7 +17,7 @@ device_type = next((t for t in supported if t['name'] == preferred), None)
 if device_type is None:
     family = 'iPhone' if kind == 'phone' else 'iPad'
     device_type = next(t for t in supported if t.get('productFamily') == family)
-name = '智了 v0.4 · ' + ('iPhone' if kind == 'phone' else 'iPad')
+name = '智了 v0.4.1 · ' + ('iPhone' if kind == 'phone' else 'iPad')
 if fresh:
     name += ' · 测试 ' + uuid.uuid4().hex[:8]
 rows = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', 'devices', 'available', '-j']))['devices']

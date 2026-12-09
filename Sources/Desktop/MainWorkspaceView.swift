@@ -26,17 +26,6 @@ enum WorkspaceSection: String, CaseIterable, Identifiable {
         case .connection: return "slider.horizontal.3"
         }
     }
-    var subtitle: String {
-        switch self {
-        case .overview: return "让回复自然发生，也始终留一点余地给你。"
-        case .chats: return "查看联系人与回复，完整会话可在微信核对。"
-        case .contacts: return "只回复你选中的人。"
-        case .replies: return "查看候选、改一句，或让这一条先不发。"
-        case .growth: return "从你认可的表达中，慢慢学会你的语气。"
-        case .prompt: return "把你的表达习惯和回复边界写在这里。"
-        case .connection: return "连接本机微信，检测收发和管理桌宠。"
-        }
-    }
 }
 
 @MainActor
@@ -109,12 +98,11 @@ struct MainWorkspaceView: View {
         .onChange(of: app.promptEditContext) { _, _ in syncPrompt() }
         .onChange(of: app.contacts.map(\.id)) { _, _ in ensureContactSelection() }
         .sheet(isPresented: Binding(get: { guide.isPresented }, set: { if !$0 { guide.complete() } })) {
-            DesktopFirstRunGuideView(guide: guide, isDemo: app.isDemo, isBusy: app.isBusy,
+            DesktopFirstRunGuideView(guide: guide, canPractice: app.demoVisible, isBusy: app.isBusy,
                                     onDemo: {
-                                        guard app.isDemo && !app.isBusy else { return }
+                                        guard app.demoVisible && !app.isBusy else { return }
                                         guide.complete()
-                                        app.startPairDemo()
-                                        navigation.selection = .replies
+                                        openDemo(holdForPractice: true)
                                     },
                                     onSetup: { guide.complete(); navigation.selection = .connection })
         }
@@ -150,10 +138,11 @@ struct MainWorkspaceView: View {
             }.padding(.horizontal, 24).padding(.bottom, 13)
             HStack {
                 Button { guide.restart() } label: {
-                    Label("使用指引", systemImage: "questionmark.circle").font(.system(size: 11))
+                    Label("使用指引", systemImage: "questionmark.circle")
+                        .font(.system(size: 12)).padding(.vertical, 5).contentShape(Rectangle())
                 }.accessibilityIdentifier("guide-reopen")
                 Spacer()
-                Text("v0.4").font(.system(size: 10, design: .monospaced))
+                Text("v0.4.1").font(.system(size: 10, design: .monospaced))
             }.foregroundStyle(PetTheme.muted).padding(.horizontal, 24).padding(.bottom, 20)
         }.frame(width: 176).background(Color.black.opacity(0.23))
     }
@@ -221,55 +210,39 @@ struct MainWorkspaceView: View {
 
     private var overview: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                HStack(spacing: 24) {
-                    VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(alignment: .center, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 7) {
                         Text(app.starting ? "正在连接" : (app.running ? "正在运行" : "已暂停"))
-                            .font(.system(size: 27, weight: .medium))
+                            .font(.system(size: 24, weight: .medium))
                             .accessibilityIdentifier("overview-run-state")
-                        Text(app.demoVisible ? "演示不会发送微信消息" : "仅回复已选的 \(app.selectedCount) 位好友")
+                        Text(homeStatusDetail)
                             .font(.system(size: 12)).foregroundStyle(PetTheme.muted)
-                        HStack(spacing: 18) {
-                            Button { app.toggleRunning() } label: {
-                                Label(app.actionTitle, systemImage: app.running ? "pause.fill" : "play.fill")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .padding(.horizontal, 17).padding(.vertical, 11)
-                                    .foregroundStyle(background).background(PetTheme.gold, in: RoundedRectangle(cornerRadius: 8))
-                            }.disabled(app.isBusy).accessibilityIdentifier("main-toggle-running")
-                            if app.demoVisible {
-                                Button("体验两人来信") { app.startPairDemo() }
-                                    .font(.system(size: 12)).foregroundStyle(PetTheme.muted)
-                                    .accessibilityIdentifier("main-simulate-pair")
-                            } else {
-                                Button(cicada.pendingCount > 0 ? "查看待回复" : "连接设置") {
-                                    navigation.selection = cicada.pendingCount > 0 ? .replies : .connection
-                                }.font(.system(size: 12)).foregroundStyle(PetTheme.muted)
-                            }
-                        }.padding(.top, 6)
                     }
                     Spacer(minLength: 12)
-                    cicadaArt.frame(width: 76, height: 86).opacity(0.9)
-                }.padding(23).frame(maxWidth: .infinity, alignment: .leading)
+                    Button(action: runHomeAction) {
+                        Label(homeActionTitle, systemImage: app.running ? "pause.fill" : "play.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .padding(.horizontal, 17).padding(.vertical, 11)
+                            .foregroundStyle(background)
+                            .background(PetTheme.gold, in: RoundedRectangle(cornerRadius: 8))
+                    }.disabled(app.isBusy)
+                        .accessibilityIdentifier(homeStartsDemo ? "main-simulate-pair" : "main-toggle-running")
+                }.padding(20)
                     .background(panel, in: RoundedRectangle(cornerRadius: 12))
-                HStack(spacing: 0) {
-                    compactMetric("联系人", value: app.selectedCount, destination: .contacts)
-                    compactMetric("待处理", value: cicada.pendingCount, destination: .replies)
-                    compactMetric(app.demoVisible ? "模拟回复" : "已回复", value: app.replyCount, destination: .chats)
-                    compactMetric("语气参考", value: cicada.approvedExampleCount, destination: .growth)
-                }.padding(.vertical, 2)
-                Divider().overlay(border)
-                VStack(alignment: .leading, spacing: 15) {
+                VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        Text(cicada.pendingCount > 0 ? "待处理" : "最近动态").font(.system(size: 13, weight: .medium))
+                        Text(cicada.pendingCount > 0 ? "待回复 · \(cicada.pendingCount)" : "最近动态")
+                            .font(.system(size: 13, weight: .medium))
                         Spacer()
-                        Button("查看全部") { navigation.selection = .replies }
-                            .font(.system(size: 11)).foregroundStyle(PetTheme.muted)
+                        if !overviewCards.isEmpty {
+                            Button("查看全部") { navigation.selection = .replies }
+                                .font(.system(size: 11)).foregroundStyle(PetTheme.muted)
+                        }
                     }
+                    Divider().overlay(border)
                     if overviewCards.isEmpty {
-                        HStack(spacing: 10) {
-                            Image(systemName: "tray").foregroundStyle(PetTheme.gold.opacity(0.65))
-                            Text("暂无来信").font(.system(size: 12)).foregroundStyle(PetTheme.muted)
-                        }.frame(maxWidth: .infinity, minHeight: 100)
+                        Text("暂无来信").font(.system(size: 12)).foregroundStyle(PetTheme.muted)
                     } else {
                         ForEach(overviewCards) { card in
                             Button { navigation.selection = .replies } label: {
@@ -291,18 +264,48 @@ struct MainWorkspaceView: View {
         }
     }
 
+    private var homeStartsDemo: Bool {
+        app.demoVisible && !app.running && app.selectedCount > 0 && cicada.pendingCount == 0
+    }
+
+    private var homeStatusDetail: String {
+        if app.demoVisible { return "演示不会发送微信消息" }
+        if app.cloudConnected { return "仅回复已选的 \(app.selectedCount) 位好友" }
+        return "可在设置中查看本机微信连接"
+    }
+
+    private var homeActionTitle: String {
+        guard app.demoVisible && !app.running else { return app.actionTitle }
+        if app.selectedCount == 0 { return "选择联系人" }
+        if !homeStartsDemo { return "继续演示" }
+        return app.selectedCount == 1 ? "体验一人来信" : "体验两人来信"
+    }
+
+    private func runHomeAction() {
+        guard app.demoVisible && !app.running else { app.toggleRunning(); return }
+        if homeStartsDemo {
+            openDemo()
+        } else if app.selectedCount == 0 {
+            navigation.selection = .contacts
+        } else {
+            app.toggleRunning()
+            navigation.selection = .replies
+        }
+    }
+
+    private func openDemo(holdForPractice: Bool = false) {
+        guard app.selectedCount > 0 else {
+            app.notice = "打开一位模拟联系人的开关，再开始体验。"
+            navigation.selection = .contacts
+            return
+        }
+        app.startPairDemo(holdForPractice: holdForPractice)
+        navigation.selection = .replies
+    }
+
     private var overviewCards: [CicadaCard] {
         let active = cicada.cards.filter { ["ready", "editing", "paused", "submitting"].contains($0.state) }
         return Array((active.isEmpty ? Array(cicada.cards.reversed()) : active).prefix(3))
-    }
-
-    private func compactMetric(_ title: String, value: Int, destination: WorkspaceSection) -> some View {
-        Button { navigation.selection = destination } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Text("\(value)").font(.system(size: 18, weight: .medium, design: .rounded))
-                Text(title).font(.system(size: 11)).foregroundStyle(PetTheme.muted)
-            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-        }
     }
 
     private var filteredContacts: [Person] {

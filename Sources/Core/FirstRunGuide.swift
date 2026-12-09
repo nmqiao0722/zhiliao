@@ -5,11 +5,16 @@ import Combine
 /// a reply worker, changes a connection or reads an account credential.
 @MainActor
 final class FirstRunGuide: ObservableObject {
+    enum Step: Int, CaseIterable {
+        case welcome, contacts, reply, setup
+    }
+
     static let completionKey = AppModel.storagePrefix + "first-run-guide.completed.v1"
 
     @Published private(set) var isPresented: Bool
     @Published private(set) var stepIndex = 0
-    let stepCount = 3
+    var stepCount: Int { Step.allCases.count }
+    var step: Step { Step.allCases[stepIndex] }
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {

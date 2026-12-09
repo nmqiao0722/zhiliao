@@ -11,21 +11,31 @@
 <p align="center">
   <a href="https://github.com/nmqiao0722/zhiliao">GitHub 仓库</a> ·
   <a href="#先体验">运行演示</a> ·
+  <a href="docs/getting-started.md">一步一步使用教程</a> ·
   <a href="docs/showcase.md">界面与验证</a> ·
   <a href="#当前边界">当前边界</a>
 </p>
 
 <p align="center">
-  <img src="docs/assets/mobile-iphone-home-v04.png" width="230" alt="智了 v0.4 精简首页">
-  <img src="docs/assets/mobile-iphone-guide-v04.png" width="230" alt="智了 v0.4 首次打开的三步指引">
+  <img src="docs/assets/mobile-iphone-home-v041.png" width="230" alt="智了 v0.4.1 精简首页">
+  <img src="docs/assets/mobile-iphone-guide-v041.png" width="230" alt="智了 v0.4.1 四步新手指引">
 </p>
-<p align="center"><sub>v0.4 原生模拟器实拍：精简首页与首次使用指引。离线演示不发送微信消息。</sub></p>
+<p align="center"><sub>v0.4.1 iPhone 模拟器实拍。离线演示使用虚构来信。</sub></p>
 
 智了把回复候选、手动改稿、个人语气和桌宠放进同一个 Mac App。你可以在主窗口处理对话，也可以点开春秋蝉，在桌面上改一句、选一句，或让这一条先不发。
 
 **先体验界面，再决定如何接入。** 公开版本默认运行隔离演示，不读取微信、不调用模型，也不会给任何人发送消息。真实微信连接仍属于开发预览，需要本机账号、依赖和系统权限适配。
 
 Zhiliao is a native macOS reply workspace with a floating cicada companion. The public demo uses synthetic conversations and does not access WeChat or send messages. Real WeChat integration remains experimental and requires a running Mac, local configuration, and explicit permissions.
+
+## v0.4.1：先练习，再投入使用
+
+- **四步指引讲清完整流程**：从演示、选人、处理候选，到真实连接需要的准备。
+- **练习不赶倒计时**：最后点“开始练习”，新练习卡保持接手状态，等你改好后明确确认；已有普通候选保持原有规则。
+- **首页操作更直接**：暂停时从一个主要入口体验来信或继续演示；运行时直接暂停，不重复堆放相同按钮。
+- **有逐步教程可对照**：从打开 Mac、预览 iPhone/iPad，到接手、分条、取消与排错，见[一步一步使用教程](docs/getting-started.md)。
+
+本版本使用独立预览标识。[本轮验证记录](docs/verification.md)
 
 ## v0.4：更简洁，第一次打开有人带路
 
@@ -76,6 +86,8 @@ v0.4 使用独立预览标识，保留现用版本及 v0.3 的数据。历史截
 
 ## 先体验
 
+第一次使用建议按 **[一步一步使用教程](docs/getting-started.md)** 操作；其中分别说明 Mac 打开方式、四步指引、无倒计时练习和原生 iPhone/iPad 模拟器预览。
+
 需要 **Apple Silicon Mac、macOS 14 或更高版本、Xcode 命令行工具**。目前不支持 Intel Mac。
 
 ```sh
@@ -84,7 +96,7 @@ cd zhiliao
 make demo
 ```
 
-第一次打开会显示三步指引，最后点“体验演示”即可进入虚构来信；也可以跳过后在首页点“体验两人来信”。再试试打开春秋蝉、接手一条候选，以及在主窗口继续编辑同一份草稿。演示不需要微信登录或 API 密钥。
+第一次打开会显示四步指引，最后点“开始练习”进入待回复；新练习卡不倒计时，点“继续编辑”后手动确认。也可以跳过后在首页点“体验两人来信”，体验普通候选约三秒默认提交的节奏。两种演示都不需要微信登录或 API 密钥，也不会向微信发消息。
 
 运行核心与 Python 合成流程测试需要 Python 3.11+。先创建独立环境，再执行：
 

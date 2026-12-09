@@ -19,7 +19,7 @@ struct MobileRootView: View {
     @EnvironmentObject private var guide: FirstRunGuide
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    @SceneStorage("mobile.v04.section") private var selectedRaw = MobileSection.home.rawValue
+    @SceneStorage("mobile.v041.section") private var selectedRaw = MobileSection.home.rawValue
     private var selection: Binding<MobileSection> {
         Binding(get: { MobileSection(rawValue: selectedRaw) ?? .home }, set: {
             recordMobileUITestEvent("navigation=\($0.rawValue)")
@@ -31,22 +31,24 @@ struct MobileRootView: View {
         guide.isPresented && workspace.editingID == nil && workspace.feedbackID == nil
     }
     var body: some View {
-        ZStack {
-            shell
-                .allowsHitTesting(!showsGuide)
-                .accessibilityHidden(showsGuide)
+        Group {
             if showsGuide {
                 MobileGuideView(
                     onDemo: {
                         guard model.isDemo && !model.isBusy else { return }
                         guide.complete()
-                        model.startPairDemo()
+                        guard model.selectedCount > 0 else {
+                            selection.wrappedValue = .chats
+                            return
+                        }
+                        model.startPairDemo(holdForPractice: true)
                         selection.wrappedValue = .review
                     },
                     onSetup: { guide.complete(); selection.wrappedValue = .settings },
                     onFinish: { guide.complete(); selection.wrappedValue = .home }
                 )
-                .zIndex(1)
+            } else {
+                shell
             }
         }
         .background(MobileTheme.background)
@@ -132,6 +134,7 @@ struct MobileRootView: View {
 struct MobileHomeView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var cicada: CicadaModel
+    @EnvironmentObject private var guide: FirstRunGuide
     let openReview: () -> Void
     let openChats: () -> Void
     private var latestPending: CicadaCard? {
@@ -139,74 +142,86 @@ struct MobileHomeView: View {
     }
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 22) {
                 HStack(spacing: 18) {
                     MobilePetView(size: 76).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 7) {
                         Text(model.running ? "正在运行" : "已暂停")
                             .font(.title2.weight(.semibold)).accessibilityIdentifier("run-state")
-                        Label(model.isDemo ? "离线演示" : "已连接服务", systemImage: model.isDemo ? "circle.dotted" : "network")
+                        Label(model.isDemo ? "离线演示 · 不发送微信消息" : "已连接服务", systemImage: model.isDemo ? "circle.dotted" : "network")
                             .font(.caption).foregroundStyle(MobileTheme.muted)
                     }
                     Spacer(minLength: 0)
                 }.padding(.top, 8)
 
-                Button { model.toggleRunning() } label: {
-                    Label(model.actionTitle, systemImage: model.running ? "pause.fill" : "play.fill")
-                        .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
-                }.buttonStyle(.borderedProminent).foregroundStyle(.black)
-                    .disabled(model.isBusy).accessibilityIdentifier("run-toggle")
-
-                HStack(spacing: 20) {
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        Text("\(cicada.pendingCount)").font(.title3.weight(.semibold)).monospacedDigit()
-                        Text("待回复").font(.subheadline).foregroundStyle(MobileTheme.muted)
-                    }
-                    Spacer(minLength: 0)
-                    Button(action: openChats) {
-                        HStack(alignment: .firstTextBaseline, spacing: 7) {
-                            Text("\(model.selectedCount)").font(.title3.weight(.semibold)).monospacedDigit()
-                            Text("位联系人").font(.subheadline).foregroundStyle(MobileTheme.muted)
-                            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(MobileTheme.muted)
-                        }.frame(minHeight: 44)
-                    }.buttonStyle(.plain).accessibilityIdentifier("home-open-chats")
-                }.padding(.vertical, 2)
-
-                Divider().overlay(MobileTheme.gold.opacity(0.10))
-
-                Button(action: openReview) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text("待回复").font(.headline)
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(MobileTheme.muted)
-                        }
-                        if let card = latestPending {
-                            Text(card.contactName).font(.subheadline.weight(.medium))
-                            Text(card.incoming).font(.subheadline).foregroundStyle(MobileTheme.muted).lineLimit(2)
-                        } else {
-                            Text("还没有待处理的回复").font(.subheadline).foregroundStyle(MobileTheme.muted)
-                        }
-                    }.foregroundStyle(.primary).frame(maxWidth: .infinity, alignment: .leading)
-                        .mobileSurface()
-                }.buttonStyle(.plain).accessibilityIdentifier("home-open-review")
-
-                if model.isDemo {
+                if model.isDemo && !model.running {
                     Button {
                         guard model.isDemo && !model.isBusy else { return }
-                        model.startPairDemo(); openReview()
+                        guard model.selectedCount > 0 else { openChats(); return }
+                        if cicada.pendingCount > 0 { model.toggleRunning() }
+                        else { model.startPairDemo() }
+                        openReview()
                     } label: {
-                        Label("体验两人来信", systemImage: "sparkles")
+                        Label(demoActionTitle, systemImage: "sparkles")
+                            .font(.headline)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                    }.buttonStyle(.bordered).disabled(model.isBusy).accessibilityIdentifier("demo-two-peers")
-                    Text("演示不会发送微信消息")
-                        .font(.caption).foregroundStyle(MobileTheme.muted).frame(maxWidth: .infinity)
+                    }.buttonStyle(.borderedProminent).foregroundStyle(.black)
+                        .disabled(model.isBusy).accessibilityIdentifier("demo-two-peers")
                 } else {
+                    Button { model.toggleRunning() } label: {
+                        Label(model.actionTitle, systemImage: model.running ? "pause.fill" : "play.fill")
+                            .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                    }.buttonStyle(.borderedProminent).foregroundStyle(.black)
+                        .disabled(model.isBusy).accessibilityIdentifier("run-toggle")
+                }
+
+                VStack(spacing: 0) {
+                    Button(action: openReview) {
+                        HStack(spacing: 14) {
+                            Image(systemName: "tray").foregroundStyle(MobileTheme.gold).frame(width: 24)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("待回复").font(.subheadline.weight(.medium))
+                                if let card = latestPending {
+                                    Text(card.contactName + " · " + card.incoming)
+                                        .font(.caption).foregroundStyle(MobileTheme.muted).lineLimit(2)
+                                }
+                            }
+                            Spacer(minLength: 8)
+                            Text("\(cicada.pendingCount)").font(.subheadline).monospacedDigit()
+                            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(MobileTheme.muted)
+                        }.frame(minHeight: 52).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityIdentifier("home-open-review")
+                    Divider().overlay(MobileTheme.gold.opacity(0.10)).padding(.vertical, 8)
+                    Button(action: openChats) {
+                        HStack(spacing: 14) {
+                            Image(systemName: "person.2").foregroundStyle(MobileTheme.gold).frame(width: 24)
+                            Text("联系人").font(.subheadline.weight(.medium))
+                            Spacer(minLength: 8)
+                            Text("\(model.selectedCount) 人已选").font(.subheadline).foregroundStyle(MobileTheme.muted)
+                            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(MobileTheme.muted)
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityIdentifier("home-open-chats")
+                }.mobileSurface()
+
+                if !model.isDemo {
                     Button { Task { await model.refreshCloud(); await cicada.refresh() } } label: {
                         Label("刷新状态", systemImage: "arrow.clockwise").frame(minHeight: 44)
                     }.font(.subheadline).disabled(model.isBusy)
                 }
             }.padding(22).frame(maxWidth: 640).frame(maxWidth: .infinity, alignment: .top)
         }.background(MobileTheme.background).navigationTitle("智了").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("帮助", systemImage: "questionmark.circle") { guide.restart() }
+                        .labelStyle(.titleAndIcon).frame(minHeight: 44)
+                        .accessibilityIdentifier("home-help")
+                }
+            }
+    }
+
+    private var demoActionTitle: String {
+        if model.selectedCount == 0 { return "选择演示联系人" }
+        if cicada.pendingCount > 0 { return "继续演示" }
+        return model.selectedCount == 1 ? "体验一人来信" : "体验两人来信"
     }
 }

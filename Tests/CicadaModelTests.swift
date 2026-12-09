@@ -34,6 +34,30 @@ final class CicadaModelTests: XCTestCase {
         XCTAssertEqual(model.approvedExampleCount, 0, "Autosent model samples must never train the personal style.")
     }
 
+    @MainActor func testPracticeWaitsForAnExplicitChoiceWithoutReplacingPendingReplies() async throws {
+        let (model, clock, _) = fixture()
+        var sent: [String] = []
+        model.onDemoSend = { peer, _ in sent.append(peer) }
+        model.receiveDemo(peer: "p1", name: "小夏", incoming: "之前的来信")
+        let existing = try XCTUnwrap(model.cards.first)
+
+        model.simulate(holdForPractice: true)
+        let practice = try XCTUnwrap(model.cards.last)
+        XCTAssertEqual(model.cards.count, 2)
+        XCTAssertEqual(model.cards.first, existing)
+        XCTAssertEqual(practice.peer, "p2")
+        XCTAssertEqual(practice.state, "editing")
+        XCTAssertNil(practice.deadline)
+
+        clock.time = 150; model.tick()
+        XCTAssertEqual(sent, ["p1"])
+        let edited = await model.beginEditing(cardID: practice.id)
+        XCTAssertTrue(edited)
+        let submitted = await model.submitEdit(cardID: practice.id, messages: ["练习回复"])
+        XCTAssertTrue(submitted)
+        XCTAssertEqual(sent, ["p1", "p2"])
+    }
+
     @MainActor func testChoiceImmediatelyCommitsOnlyOneCandidateAndTimeoutLoses() async throws {
         let (model, clock, _) = fixture()
         var sent: [[String]] = []; model.onDemoSend = { _, rows in sent.append(rows) }

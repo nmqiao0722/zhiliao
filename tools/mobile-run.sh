@@ -9,4 +9,4 @@ if [[ "$TASK_STATE" != Booted ]]; then xcrun simctl boot "$TASK_SIMULATOR"; fi
 xcrun simctl bootstatus "$TASK_SIMULATOR" -b
 xcrun simctl install "$TASK_SIMULATOR" "$TASK_ROOT/build/mobile-simulator/Build/Products/Debug-iphonesimulator/ZhiliaoMobile.app"
 open -a Simulator --args -CurrentDeviceUDID "$TASK_SIMULATOR"
-xcrun simctl launch "$TASK_SIMULATOR" com.zhiliao.mobile.preview.v04
+xcrun simctl launch "$TASK_SIMULATOR" com.zhiliao.mobile.preview.v041

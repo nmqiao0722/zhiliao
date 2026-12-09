@@ -182,12 +182,12 @@ struct DesktopReplyView: View {
                             editPane(card)
                         } else {
                             if active.isEmpty && recent.isEmpty {
-                                VStack(alignment: .leading, spacing: 12) {
-                                    Text("把回复放到桌面上").font(.title3.weight(.medium))
-                                    Text("候选就绪后留 3 秒给你选择\n不操作就按默认回复继续\n点编辑，会先暂停这条的倒计时")
-                                        .foregroundStyle(PetTheme.muted).lineSpacing(6)
-                                    Text("拖动知了移动位置，点击知了收放气泡")
-                                        .font(.caption).foregroundStyle(PetTheme.gold)
+                                VStack(alignment: .leading, spacing: 7) {
+                                    Text("暂无待回复").font(.title3.weight(.medium))
+                                    if app.demoVisible {
+                                        Text("点「两人来信」可以加入模拟消息。")
+                                            .font(.caption).foregroundStyle(PetTheme.muted)
+                                    }
                                 }.padding(.vertical, 14)
                             }
                             ForEach(active + recent) { card in cardView(card) }
@@ -197,21 +197,26 @@ struct DesktopReplyView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: .infinity)
-            Divider().overlay(PetTheme.gold.opacity(0.22))
-            HStack {
-                Button {
-                    app.toggleRunning()
-                } label: {
-                    Label(app.actionTitle,
-                          systemImage: app.running ? "pause.fill" : "play.fill")
-                }.disabled(app.isBusy)
-                Spacer()
-                if app.demoVisible {
-                    Button("两人来信") { selectSection(0); app.startPairDemo() }
-                } else {
-                    Button("刷新") { Task { await app.refreshCloud(); await model.refresh() } }
-                }
-            }.font(.subheadline.weight(.medium))
+            if !embedded || section == 0 {
+                Divider().overlay(PetTheme.gold.opacity(0.22))
+                HStack {
+                    if !embedded {
+                        Button {
+                            app.toggleRunning()
+                        } label: {
+                            Label(app.actionTitle,
+                                  systemImage: app.running ? "pause.fill" : "play.fill")
+                        }.disabled(app.isBusy)
+                    }
+                    Spacer()
+                    if app.demoVisible {
+                        Button("两人来信") { selectSection(0); app.startPairDemo() }
+                            .disabled(app.isBusy)
+                    } else {
+                        Button("刷新") { Task { await app.refreshCloud(); await model.refresh() } }
+                    }
+                }.font(.subheadline.weight(.medium))
+            }
         }
         .padding(18)
         .foregroundStyle(Color(red: 0.96, green: 0.93, blue: 0.85))

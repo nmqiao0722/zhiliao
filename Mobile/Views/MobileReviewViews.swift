@@ -11,14 +11,6 @@ struct MobileReviewView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("留给你，最后一句决定。")
-                            .font(.title2.weight(.semibold))
-                        Text(cicada.modeLabel).font(.caption).foregroundStyle(MobileTheme.muted)
-                    }
-                    Spacer()
-                }.padding(.bottom, 8)
-                HStack {
                     Label(model.running ? "正在运行" : "已暂停", systemImage: model.running ? "waveform" : "pause.circle")
                         .font(.caption).foregroundStyle(MobileTheme.gold).accessibilityIdentifier("review-run-state")
                     Spacer()
@@ -27,9 +19,20 @@ struct MobileReviewView: View {
                         model.toggleRunning()
                         recordMobileUITestEvent("review-run after=\(model.running)")
                     } label: {
-                        Text(model.running ? "暂停" : "开始").frame(minWidth: 44, minHeight: 44)
+                        Text(model.actionTitle).frame(minWidth: 44, minHeight: 44)
                     }
                         .buttonStyle(.bordered).disabled(model.isBusy).accessibilityIdentifier("review-run-toggle")
+                }
+                Text(cicada.modeLabel).font(.caption).foregroundStyle(MobileTheme.muted)
+                if model.isDemo && model.running {
+                    Button {
+                        guard model.isDemo && !model.isBusy && model.selectedCount > 0 else { return }
+                        model.startPairDemo()
+                    } label: {
+                        Label(model.selectedCount == 1 ? "再来一条模拟消息" : "再来两条模拟消息", systemImage: "plus.bubble")
+                            .font(.subheadline).frame(minHeight: 44)
+                    }.disabled(model.isBusy || model.selectedCount == 0)
+                        .accessibilityIdentifier("review-demo-pair")
                 }
                 Toggle("显示最近记录", isOn: $showHistory).font(.subheadline)
                     .accessibilityIdentifier("review-show-history")

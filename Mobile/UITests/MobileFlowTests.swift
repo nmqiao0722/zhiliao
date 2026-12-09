@@ -46,23 +46,22 @@ final class MobileFlowTests: XCTestCase {
 
     private func advanceGuideToLastStep() {
         XCTAssertTrue(app.staticTexts["guide-step"].waitForExistence(timeout: 5))
-        app.buttons["guide-next"].touch()
-        expectation(for: NSPredicate(format: "label == %@", "2 / 3"), evaluatedWith: app.staticTexts["guide-step"])
-        waitForExpectations(timeout: 5)
-        app.buttons["guide-next"].touch()
-        expectation(for: NSPredicate(format: "label == %@", "3 / 3"), evaluatedWith: app.staticTexts["guide-step"])
-        waitForExpectations(timeout: 5)
+        for step in 2...4 {
+            app.buttons["guide-next"].touchObservedCentre()
+            expectation(for: NSPredicate(format: "label == %@", "\(step) / 4"), evaluatedWith: app.staticTexts["guide-step"])
+            waitForExpectations(timeout: 5)
+        }
     }
 
     func testFirstRunGuideCanBeSkippedAndReopenedWithoutRestartingReplies() {
         let step = app.staticTexts["guide-step"]
         XCTAssertTrue(step.waitForExistence(timeout: 5))
-        XCTAssertEqual(step.label, "1 / 3")
+        XCTAssertEqual(step.label, "1 / 4")
         capture("07-first-run-guide")
         app.buttons["guide-next"].touch()
-        XCTAssertEqual(step.label, "2 / 3")
+        XCTAssertEqual(step.label, "2 / 4")
         app.buttons["guide-back"].touch()
-        XCTAssertEqual(step.label, "1 / 3")
+        XCTAssertEqual(step.label, "1 / 4")
         app.buttons["guide-skip"].touch()
         XCTAssertTrue(app.staticTexts["run-state"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["run-state"].label.contains("已暂停"))
@@ -75,7 +74,7 @@ final class MobileFlowTests: XCTestCase {
         let reopen = app.buttons["guide-reopen"]
         XCTAssertTrue(reopen.waitForExistence(timeout: 5)); reopen.touch()
         XCTAssertTrue(step.waitForExistence(timeout: 5))
-        XCTAssertEqual(step.label, "1 / 3")
+        XCTAssertEqual(step.label, "1 / 4")
         app.buttons["guide-skip"].touch()
         go("home", "智了")
         XCTAssertTrue(app.staticTexts["run-state"].label.contains("已暂停"))
@@ -84,10 +83,14 @@ final class MobileFlowTests: XCTestCase {
     func testGuideDemoRequiresExplicitChoiceAndOpensReplyReview() {
         advanceGuideToLastStep()
         let demo = app.buttons["guide-demo"]
-        XCTAssertTrue(demo.waitForExistence(timeout: 5)); demo.touch()
+        XCTAssertTrue(demo.waitForExistence(timeout: 5)); demo.touchObservedCentre()
         XCTAssertTrue(app.staticTexts["review-run-state"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["review-run-state"].label.contains("正在运行"))
-        XCTAssertTrue(button(prefix: "review-hold-").waitForExistence(timeout: 5))
+        let edit = button(prefix: "review-hold-")
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        XCTAssertEqual(edit.label, "继续编辑")
+        edit.touch()
+        XCTAssertTrue(app.textViews["reply-editor"].waitForExistence(timeout: 5))
     }
 
     func testGuideSetupOnlyOpensSettingsAndLeavesDemoPaused() {
@@ -192,20 +195,23 @@ private extension XCUIElement {
             && rect.width > 0 && rect.height > 0
     }
     func touch() {
-        // Deriving a coordinate from the element itself can resolve another
-        // view's origin on iPad. Anchor the observed frame to the app instead;
-        // use one touch and assert the resulting state, without retries.
         if UIDevice.current.userInterfaceIdiom == .pad {
-            XCTAssertTrue(hasTouchFrame)
-            let observed = frame
-            let root = XCUIApplication()
-            let bounds = root.frame
-            let centre = CGPoint(x: observed.midX, y: observed.midY)
-            XCTAssertTrue(root.hasTouchFrame && bounds.contains(centre))
-            root.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: centre.x - bounds.minX, dy: centre.y - bounds.minY))
-                .tap()
+            touchObservedCentre()
+        } else {
+            tap()
         }
-        else { tap() }
+    }
+    func touchObservedCentre() {
+        // XCTest can resolve an activation point outside the visible guide
+        // button. Tap the observed frame once without retrying the action.
+        XCTAssertTrue(hasTouchFrame)
+        let observed = frame
+        let root = XCUIApplication()
+        let bounds = root.frame
+        let centre = CGPoint(x: observed.midX, y: observed.midY)
+        XCTAssertTrue(root.hasTouchFrame && bounds.contains(centre))
+        root.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: centre.x - bounds.minX, dy: centre.y - bounds.minY))
+            .tap()
     }
 }
