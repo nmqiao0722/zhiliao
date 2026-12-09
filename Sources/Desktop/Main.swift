@@ -17,7 +17,7 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        app = AppModel(tokenStore: KeychainTokenStore(service: "com.zhiliao.preview.v041.control"))
+        app = AppModel(tokenStore: KeychainTokenStore(service: "com.zhiliao.preview.v042.control"))
         let reply = DesktopReplyView(app: app, model: app.cicada, workspace: replyUI, pet: presence,
                                     dismiss: { [weak self] in self?.windows.hideReply() },
                                     requestEditingFocus: { [weak self] in self?.windows.focusReplyForEditing() },
@@ -28,7 +28,8 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
                                       statusDescription: { [weak self] in
                                           guard let self else { return "陪伴中" }
                                           return DesktopPetView.statusDescription(for: self.app.cicada)
-                                      })
+                                      },
+                                      makeShortcutMenu: { [weak self] in self?.petShortcutMenu() })
         let workspace = MainWorkspaceView(app: app, pet: presence, navigation: navigation, replyUI: replyUI, guide: guide,
                                           showReplyBubble: { [weak self] in self?.expand() },
                                           focusEditing: { [weak self] in self?.showMain() })
@@ -125,6 +126,37 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
         return menu
     }
 
+    private func petShortcutMenu() -> NSMenu {
+        let menu = NSMenu(title: "春秋蝉")
+        menu.autoenablesItems = false
+        @discardableResult
+        func add(_ title: String, _ action: Selector) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+            return item
+        }
+
+        add("打开智了", #selector(showMain))
+        add(windows.isReplyVisible ? "收起回复气泡" : "展开回复气泡", #selector(togglePetReplyBubble))
+        let run = add(app.actionTitle, #selector(togglePetReplies))
+        run.isEnabled = canTogglePetReplies
+        menu.addItem(.separator())
+        let quiet = add("安静模式", #selector(togglePetQuietMotion))
+        quiet.state = presence.quietMotion ? .on : .off
+        let position = NSMenuItem()
+        position.title = "移动到"
+        position.submenu = positionMenu()
+        menu.addItem(position)
+        menu.addItem(.separator())
+        add("关闭桌宠", #selector(hidePet))
+        return menu
+    }
+
+    private var canTogglePetReplies: Bool {
+        !app.isBusy && (app.running || app.demoVisible || app.cloudConnected)
+    }
+
     private func addMotionItems(to menu: NSMenu) {
         for (index, title) in ["灵动陪伴", "安静陪伴"].enumerated() {
             let item = NSMenuItem(title: title, action: #selector(setMotion(_:)), keyEquivalent: "")
@@ -178,6 +210,15 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
     }
     @objc private func showGuide() { guide.restart(); showMain() }
     @objc private func expand() { presence.enabled = true; windows.focusReplyForEditing() }
+    @objc private func togglePetReplyBubble() {
+        guard presence.enabled, !guide.isPresented else { return }
+        windows.toggleReply()
+    }
+    @objc private func togglePetReplies() {
+        guard canTogglePetReplies else { return }
+        app.toggleRunning()
+    }
+    @objc private func togglePetQuietMotion() { presence.quietMotion.toggle() }
     private func openWorkspace(_ section: WorkspaceSection) {
         navigation.selection = section
         windows.hideReply()

@@ -29,15 +29,24 @@ private final class PetDragView: NSHostingView<AnyView> {
     var onMove: ((NSPoint) -> Void)?
     var onDragEnd: (() -> Void)?
     var statusDescription: (() -> String)?
+    var makeShortcutMenu: (() -> NSMenu?)?
     override func hitTest(_ point: NSPoint) -> NSView? { bounds.contains(point) ? self : nil }
     override var acceptsFirstResponder: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
-    override func accessibilityLabel() -> String? { "春秋蝉桌宠，点击展开回复，拖动改变位置" }
+    override func accessibilityLabel() -> String? { "春秋蝉桌宠，点击展开回复，右键打开快捷菜单，拖动改变位置" }
     override func accessibilityValue() -> Any? { statusDescription?() }
     override func accessibilityChildren() -> [Any]? { [] }
+    override func rightMouseDown(with event: NSEvent) {
+        guard let menu = makeShortcutMenu?() else { return }
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
     override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) {
+            rightMouseDown(with: event)
+            return
+        }
         guard let window else { return }
         let start = window.frame.origin
         // Native window dragging keeps tracking correct across screens and event coalescing.
@@ -48,6 +57,10 @@ private final class PetDragView: NSHostingView<AnyView> {
         } else { onClick?() }
     }
     override func accessibilityPerformPress() -> Bool { onClick?(); return true }
+    override func accessibilityPerformShowMenu() -> Bool {
+        guard let menu = makeShortcutMenu?() else { return false }
+        return menu.popUp(positioning: nil, at: NSPoint(x: bounds.midX, y: bounds.midY), in: self)
+    }
 }
 
 @MainActor
@@ -61,7 +74,8 @@ final class PetWindowController: NSObject {
     var isReplyVisible: Bool { reply.isVisible }
     var onReplyVisibility: ((Bool) -> Void)?
 
-    init(petView: AnyView, replyView: AnyView, statusDescription: (() -> String)? = nil) {
+    init(petView: AnyView, replyView: AnyView, statusDescription: (() -> String)? = nil,
+         makeShortcutMenu: (() -> NSMenu?)? = nil) {
         pet = CompanionPanel(contentRect: NSRect(x: 0, y: 0, width: 156, height: 174),
                       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         reply = ReplyPanel(contentRect: NSRect(x: 0, y: 0, width: 384, height: 550),
@@ -79,8 +93,7 @@ final class PetWindowController: NSObject {
         reply.becomesKeyOnlyIfNeeded = false
         let drag = PetDragView(rootView: petView)
         drag.statusDescription = statusDescription
-        drag.setAccessibilityRole(.button)
-        drag.setAccessibilityLabel("春秋蝉桌宠，点击展开回复，拖动改变位置")
+        drag.makeShortcutMenu = makeShortcutMenu
         drag.onClick = { [weak self] in self?.toggleReply() }
         drag.onMove = { [weak self] origin in self?.movePet(to: origin) }
         drag.onDragEnd = { [weak self] in self?.savePosition() }
