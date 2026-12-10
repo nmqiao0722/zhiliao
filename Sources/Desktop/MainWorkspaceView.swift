@@ -131,6 +131,8 @@ struct MainWorkspaceView: View {
                 Menu {
                     Button("展开回复气泡", action: showReplyBubble)
                     Button("找回小蝉") { pet.findPet() }
+                    Toggle("来信时弹出气泡", isOn: $pet.automaticallyShowsReplyBubble)
+                        .accessibilityIdentifier("pet-auto-reply-bubble-menu")
                     Toggle("安静陪伴", isOn: $pet.quietMotion)
                 } label: { Image(systemName: "ellipsis").frame(width: 24, height: 24) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden)
@@ -142,7 +144,7 @@ struct MainWorkspaceView: View {
                         .font(.system(size: 12)).padding(.vertical, 5).contentShape(Rectangle())
                 }.accessibilityIdentifier("guide-reopen")
                 Spacer()
-                Text("v0.4.2").font(.system(size: 10, design: .monospaced))
+                Text("v0.4.3").font(.system(size: 10, design: .monospaced))
             }.foregroundStyle(PetTheme.muted).padding(.horizontal, 24).padding(.bottom, 20)
         }.frame(width: 176).background(Color.black.opacity(0.23))
     }

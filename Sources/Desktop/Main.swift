@@ -12,12 +12,14 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
     private var mainWindow: NSWindow!
     private var windows: PetWindowController!
     private var statusItem: NSStatusItem!
+    private var statusPendingItem: NSMenuItem?
+    private var displayedPendingCount: Int?
     private var subscriptions = Set<AnyCancellable>()
     private var observedActiveIDs = Set<String>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        app = AppModel(tokenStore: KeychainTokenStore(service: "com.zhiliao.preview.v042.control"))
+        app = AppModel(tokenStore: KeychainTokenStore(service: "com.zhiliao.preview.v043.control"))
         let reply = DesktopReplyView(app: app, model: app.cicada, workspace: replyUI, pet: presence,
                                     dismiss: { [weak self] in self?.windows.hideReply() },
                                     requestEditingFocus: { [weak self] in self?.windows.focusReplyForEditing() },
@@ -68,11 +70,13 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
         showMain()
         app.cicada.$cards.receive(on: RunLoop.main).sink { [weak self] cards in
             guard let self else { return }
+            self.updateStatusPendingCount()
             let current = Set(cards.filter { ["ready", "editing"].contains($0.state) }.map(\.id))
             let incoming = current.subtracting(self.observedActiveIDs)
             self.observedActiveIDs = current
             let usingWorkspace = NSApp.isActive && self.mainWindow.isVisible && !self.mainWindow.isMiniaturized
-            if self.presence.enabled && !self.guide.isPresented && !usingWorkspace && !incoming.isEmpty {
+            if self.presence.enabled && self.presence.automaticallyShowsReplyBubble
+                && !self.guide.isPresented && !usingWorkspace && !self.windows.isReplyVisible && !incoming.isEmpty {
                 self.windows.showReply()
             }
         }.store(in: &subscriptions)
@@ -91,7 +95,9 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
         let applicationItem = NSMenuItem()
         let application = NSMenu()
         let show = NSMenuItem(title: "显示智了主界面", action: #selector(showMain), keyEquivalent: "1")
-        show.target = self; application.addItem(show); application.addItem(.separator())
+        show.target = self; application.addItem(show)
+        let pending = NSMenuItem(title: "查看待回复", action: #selector(showPendingReplies), keyEquivalent: "2")
+        pending.target = self; application.addItem(pending); application.addItem(.separator())
         let help = NSMenuItem(title: "新手指引", action: #selector(showGuide), keyEquivalent: "")
         help.target = self; application.addItem(help)
         let quitItem = NSMenuItem(title: "退出智了", action: #selector(quit), keyEquivalent: "q")
@@ -138,12 +144,15 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
         }
 
         add("打开智了", #selector(showMain))
+        add(pendingMenuTitle, #selector(showPendingReplies))
         add(windows.isReplyVisible ? "收起回复气泡" : "展开回复气泡", #selector(togglePetReplyBubble))
         let run = add(app.actionTitle, #selector(togglePetReplies))
         run.isEnabled = canTogglePetReplies
         menu.addItem(.separator())
         let quiet = add("安静模式", #selector(togglePetQuietMotion))
         quiet.state = presence.quietMotion ? .on : .off
+        let popup = add("来信时弹出气泡", #selector(togglePetAutomaticPopup))
+        popup.state = presence.automaticallyShowsReplyBubble ? .on : .off
         let position = NSMenuItem()
         position.title = "移动到"
         position.submenu = positionMenu()
@@ -183,14 +192,15 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
             image.isTemplate = false
             statusItem.button?.image = image
         }
-        statusItem.button?.setAccessibilityLabel("智了菜单")
-        statusItem.button?.toolTip = "智了 · 主界面与春秋蝉"
         let menu = NSMenu()
-        func add(_ title: String, _ action: Selector, _ key: String = "") {
+        @discardableResult
+        func add(_ title: String, _ action: Selector, _ key: String = "") -> NSMenuItem {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
             item.target = self; menu.addItem(item)
+            return item
         }
         add("显示智了主界面", #selector(showMain))
+        statusPendingItem = add(pendingMenuTitle, #selector(showPendingReplies))
         add("展开回复气泡", #selector(expand))
         add("显示桌宠", #selector(showPet))
         add("隐藏桌宠", #selector(hidePet))
@@ -202,6 +212,25 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         add("退出智了", #selector(quit), "q")
         statusItem.menu = menu
+        updateStatusPendingCount()
+    }
+
+    private var pendingMenuTitle: String {
+        let count = app.cicada.pendingCount
+        return count == 0 ? "查看待回复" : "查看待回复（\(count)）"
+    }
+
+    private func updateStatusPendingCount() {
+        guard let button = statusItem.button else { return }
+        let count = app.cicada.pendingCount
+        guard displayedPendingCount != count else { return }
+        displayedPendingCount = count
+        statusPendingItem?.title = pendingMenuTitle
+        statusItem.length = count > 0 ? NSStatusItem.variableLength : NSStatusItem.squareLength
+        button.imagePosition = count > 0 ? .imageLeft : .imageOnly
+        button.title = count == 0 ? "" : (count > 99 ? "99+" : String(count))
+        button.toolTip = count == 0 ? "智了菜单" : "智了菜单，\(count) 条待回复"
+        button.setAccessibilityLabel(button.toolTip)
     }
 
     @objc private func showMain() {
@@ -209,6 +238,7 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
         mainWindow.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     }
     @objc private func showGuide() { guide.restart(); showMain() }
+    @objc private func showPendingReplies() { openWorkspace(.replies) }
     @objc private func expand() { presence.enabled = true; windows.focusReplyForEditing() }
     @objc private func togglePetReplyBubble() {
         guard presence.enabled, !guide.isPresented else { return }
@@ -219,6 +249,7 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
         app.toggleRunning()
     }
     @objc private func togglePetQuietMotion() { presence.quietMotion.toggle() }
+    @objc private func togglePetAutomaticPopup() { presence.automaticallyShowsReplyBubble.toggle() }
     private func openWorkspace(_ section: WorkspaceSection) {
         navigation.selection = section
         windows.hideReply()

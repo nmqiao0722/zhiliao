@@ -384,6 +384,12 @@ struct DesktopReplyView: View {
             Text("桌宠").font(.headline)
             Text("可拖动知了调整位置，退出智了会一起关闭。")
                 .font(.caption).foregroundStyle(PetTheme.muted)
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("来信时弹出气泡", isOn: $pet.automaticallyShowsReplyBubble)
+                    .accessibilityIdentifier("pet-auto-reply-bubble")
+                Text("关闭后仍会更新待回复数量，回复照常进行。")
+                    .foregroundStyle(PetTheme.muted)
+            }.font(.caption)
             Toggle("安静模式", isOn: $pet.quietMotion)
                 .font(.caption).accessibilityIdentifier("pet-quiet-mode")
             Button("找回春秋蝉") { pet.findPet() }
