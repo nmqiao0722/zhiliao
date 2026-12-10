@@ -19,7 +19,7 @@ struct MobileRootView: View {
     @EnvironmentObject private var guide: FirstRunGuide
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    @SceneStorage("mobile.v041.section") private var selectedRaw = MobileSection.home.rawValue
+    @SceneStorage("mobile.v05.section") private var selectedRaw = MobileSection.home.rawValue
     private var selection: Binding<MobileSection> {
         Binding(get: { MobileSection(rawValue: selectedRaw) ?? .home }, set: {
             recordMobileUITestEvent("navigation=\($0.rawValue)")
@@ -123,7 +123,7 @@ struct MobileRootView: View {
     @ViewBuilder private func destination(_ section: MobileSection) -> some View {
         switch section {
         case .home: MobileHomeView(openReview: { selection.wrappedValue = .review }, openChats: { selection.wrappedValue = .chats })
-        case .chats: MobileChatsView(openReview: { selection.wrappedValue = .review })
+        case .chats: MobileChatsView()
         case .review: MobileReviewView()
         case .growth: MobileGrowthView()
         case .settings: MobileSettingsView()

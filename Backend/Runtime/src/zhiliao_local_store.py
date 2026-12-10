@@ -205,7 +205,9 @@ class CardStore:
         with self.db() as db: db.execute('DELETE FROM feedback WHERE id=?',(identifier,))
     def examples(self, peer):
         with self.db() as db:
-            rows=db.execute("SELECT rewrite FROM feedback WHERE approved=1 AND enabled=1 AND rewrite!='[]' AND (scope='general' OR peer=?) ORDER BY created DESC,rowid DESC LIMIT 2",(peer,)).fetchall()
+            rows=db.execute("""SELECT rewrite FROM feedback
+                WHERE approved=1 AND enabled=1 AND rewrite!='[]' AND (scope='general' OR (scope='peer' AND peer=?))
+                ORDER BY (scope='peer') DESC, created DESC, rowid DESC LIMIT 2""", (peer,)).fetchall()
         return [json.loads(row['rewrite']) for row in rows]
     def counts(self):
         with self.db() as db: rows=db.execute('SELECT state,COUNT(*) AS n FROM cards GROUP BY state').fetchall()

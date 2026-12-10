@@ -131,17 +131,29 @@ struct DesktopReplyView: View {
     var openWorkspace: (() -> Void)? = nil
     var navigateSection: ((Int) -> Void)? = nil
     var openPrompt: (() -> Void)? = nil
+    var replyScope: Binding<ReplyQueueScope> = .constant(.pending)
+    var replySearch: Binding<String> = .constant("")
+    var replyPeerID: Binding<String?> = .constant(nil)
+    var expressionScope: Binding<ExpressionLibraryScope>? = nil
 
     private func selectSection(_ value: Int) {
         section = value
         if embedded { navigateSection?(value) }
     }
 
-    private var active: [CicadaCard] {
-        model.cards.filter { ["ready", "editing", "paused", "submitting"].contains($0.state) }
+    private var editingCard: CicadaCard? {
+        guard let id = editingID else { return nil }
+        return model.cards.first { $0.id == id }
     }
-    private var recent: [CicadaCard] {
-        Array(model.cards.filter { ["sent", "cancelled", "error"].contains($0.state) }.reversed().prefix(3))
+
+    private var replyRows: [CicadaCard] {
+        if embedded {
+            return ReplyQueue.rows(cards: model.cards, scope: replyScope.wrappedValue,
+                                   search: replySearch.wrappedValue, peer: replyPeerID.wrappedValue)
+        }
+        let pending = model.cards.filter { ["ready", "editing", "paused", "submitting"].contains($0.state) }
+        let recent = model.cards.filter { ["sent", "cancelled", "error"].contains($0.state) }.reversed().prefix(3)
+        return pending + Array(recent)
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -175,22 +187,18 @@ struct DesktopReplyView: View {
                         .accessibilityLabel("关闭提示")
                 }.foregroundStyle(PetTheme.gold)
             }
+            if embedded && section == 0 && editingCard == nil { queueControls }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if section == 0 {
-                        if let id = editingID, let card = model.cards.first(where: { $0.id == id }) {
+                        if let card = editingCard {
                             editPane(card)
                         } else {
-                            if active.isEmpty && recent.isEmpty {
-                                VStack(alignment: .leading, spacing: 7) {
-                                    Text("暂无待回复").font(.title3.weight(.medium))
-                                    if app.demoVisible {
-                                        Text("点「两人来信」可以加入模拟消息。")
-                                            .font(.caption).foregroundStyle(PetTheme.muted)
-                                    }
-                                }.padding(.vertical, 14)
+                            let rows = replyRows
+                            if rows.isEmpty { emptyQueue }
+                            LazyVStack(alignment: .leading, spacing: 12) {
+                                ForEach(rows) { card in cardView(card) }
                             }
-                            ForEach(active + recent) { card in cardView(card) }
                         }
                     } else if section == 1 { growthPane }
                     else { settingsPane }
@@ -210,7 +218,11 @@ struct DesktopReplyView: View {
                     }
                     Spacer()
                     if app.demoVisible {
-                        Button("两人来信") { selectSection(0); app.startPairDemo() }
+                        Button("两人来信") {
+                            clearQueueFilters()
+                            selectSection(0)
+                            app.startPairDemo()
+                        }
                             .disabled(app.isBusy)
                     } else {
                         Button("刷新") { Task { await app.refreshCloud(); await model.refresh() } }
@@ -235,6 +247,67 @@ struct DesktopReplyView: View {
             workspace.reconcile(cards: cards, feedback: model.feedback)
         }
         .onChange(of: model.feedback) { _, rows in workspace.reconcile(cards: model.cards, feedback: rows) }
+    }
+
+    private var queueControls: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 12) {
+                Picker("查看范围", selection: replyScope) {
+                    ForEach(ReplyQueueScope.allCases) { scope in Text(scope.title).tag(scope) }
+                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 225)
+                    .accessibilityIdentifier("reply-queue-scope")
+                HStack(spacing: 7) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(PetTheme.muted)
+                    TextField("搜索联系人、来信或回复", text: replySearch)
+                        .textFieldStyle(.plain).accessibilityIdentifier("reply-queue-search")
+                    if !replySearch.wrappedValue.isEmpty {
+                        Button { replySearch.wrappedValue = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(PetTheme.muted)
+                        }.accessibilityLabel("清除回复搜索").accessibilityIdentifier("reply-search-clear")
+                    }
+                }.font(.caption).padding(7).background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
+            }
+            if let peerID = replyPeerID.wrappedValue {
+                let name = app.contact(peerID)?.name ?? model.cards.first { $0.peer == peerID }?.contactName ?? "此前的联系人"
+                HStack(spacing: 7) {
+                    Label(name, systemImage: "person").lineLimit(1)
+                        .accessibilityIdentifier("reply-contact-filter")
+                    Button { replyPeerID.wrappedValue = nil } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }.accessibilityLabel("清除回复联系人筛选").accessibilityIdentifier("reply-contact-clear")
+                }.font(.caption).foregroundStyle(PetTheme.gold).padding(.horizontal, 9).padding(.vertical, 5)
+                    .background(PetTheme.gold.opacity(0.12), in: Capsule())
+            }
+        }
+    }
+
+    private var emptyQueue: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(emptyQueueTitle).font(.title3.weight(.medium))
+            if app.demoVisible && replyScope.wrappedValue == .pending && !hasQueueFilter {
+                Text("点「两人来信」可以加入模拟消息。")
+                    .font(.caption).foregroundStyle(PetTheme.muted)
+            }
+        }.padding(.vertical, 14)
+    }
+
+    private var hasQueueFilter: Bool {
+        replyPeerID.wrappedValue != nil || !replySearch.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var emptyQueueTitle: String {
+        if hasQueueFilter { return "没有匹配的回复" }
+        switch replyScope.wrappedValue {
+        case .pending: return "暂无待回复"
+        case .history: return "暂无回复历史"
+        case .failed: return "暂无失败回复"
+        }
+    }
+
+    private func clearQueueFilters() {
+        replyScope.wrappedValue = .pending
+        replySearch.wrappedValue = ""
+        replyPeerID.wrappedValue = nil
     }
 
     private func cardView(_ card: CicadaCard) -> some View {
@@ -376,7 +449,12 @@ struct DesktopReplyView: View {
     private var growthPane: some View {
         ExpressionLibraryPanel(app: app, model: model, workspace: workspace,
                                requestEditingFocus: requestEditingFocus,
-                               showReplies: { selectSection(0) })
+                               showReplies: {
+                                   clearQueueFilters()
+                                   replyScope.wrappedValue = .history
+                                   selectSection(0)
+                               },
+                               scopeSelection: expressionScope)
     }
 
     private var settingsPane: some View {

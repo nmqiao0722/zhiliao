@@ -16,6 +16,7 @@ struct CicadaCard: Codable, Equatable, Identifiable, Sendable {
     var chosenMessages: [String]
     var error: String
     var isActionable: Bool { ["ready", "editing"].contains(state) }
+    var isPending: Bool { ["ready", "editing", "paused", "submitting"].contains(state) }
     var title: String { contactName }
     var statusLabel: String {
         switch state {
@@ -108,7 +109,7 @@ final class CicadaModel: ObservableObject {
     @Published private(set) var isBusy = false
     @Published private(set) var busyCardIDs: Set<String> = []
     func isBusy(for id: String) -> Bool { busyCardIDs.contains(id) }
-    var pendingCount: Int { cards.filter { ["ready", "editing", "paused", "submitting"].contains($0.state) }.count }
+    var pendingCount: Int { cards.filter(\.isPending).count }
     var approvedExampleCount: Int { feedback.filter(\.isActiveExample).count }
     var modeLabel: String { isDemo ? "隔离演示 · 不发送微信消息" : (isLocal ? "真实微信 · 本机发送并核对回执" : "云端候选 · 由服务端发送") }
     var onDemoSend: ((String, [String]) -> Void)?
@@ -482,8 +483,13 @@ final class CicadaModel: ObservableObject {
         }
     }
     private func demoCandidates(peer: String, incoming: String) -> [CicadaCandidate] {
-        let latest = feedback.reversed().first { $0.isActiveExample && ($0.scope == "general" || $0.peer == peer) &&
-            ($0.sourceIncoming ?? current($0.id)?.incoming).map { Self.topic($0) == Self.topic(incoming) } == true }
+        let topic = Self.topic(incoming)
+        func matchesTopic(_ row: CicadaFeedback) -> Bool {
+            row.isActiveExample &&
+                (row.sourceIncoming ?? current(row.id)?.incoming).map { Self.topic($0) == topic } == true
+        }
+        let latest = feedback.reversed().first { $0.scope == "peer" && $0.peer == peer && matchesTopic($0) }
+            ?? feedback.reversed().first { $0.scope == "general" && matchesTopic($0) }
         var primary: [String]; var alternate: [String]
         if incoming.contains("猫") { primary = ["它还挺会挑地方", "你最后咋拿回来的"]; alternate = ["你这包算被它征用了"] }
         else if incoming.contains("回家洗") { primary = ["哈哈 被我说动了"]; alternate = ["好嘛 那你先回去"] }

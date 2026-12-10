@@ -3,7 +3,6 @@ import SwiftUI
 struct MobileChatsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var search = ""
-    let openReview: () -> Void
     private var rows: [Person] { model.contacts.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) } }
     var body: some View {
         List {
@@ -18,7 +17,7 @@ struct MobileChatsView: View {
                     }.labelsHidden().toggleStyle(.switch).fixedSize()
                         .accessibilityLabel("选择" + person.name).accessibilityIdentifier("contact-select-" + person.id)
                     NavigationLink {
-                        MobileChatDetailView(contactID: person.id, openReview: openReview)
+                        MobileChatDetailView(contactID: person.id)
                     } label: {
                         HStack(spacing: 12) {
                             MobileAvatar(person: person)
@@ -39,7 +38,7 @@ struct MobileChatsView: View {
 struct MobileChatDetailView: View {
     @EnvironmentObject private var model: AppModel
     let contactID: String
-    let openReview: () -> Void
+    @State private var showsPractice = false
     @FocusState private var focused: Bool
     private var draft: Binding<String> {
         Binding(get: { model.draft(for: contactID) }, set: { model.updateDraft($0, for: contactID) })
@@ -58,6 +57,26 @@ struct MobileChatDetailView: View {
                                 }
                                 Spacer()
                             }.mobileSurface()
+                            VStack(alignment: .leading, spacing: 2) {
+                                NavigationLink {
+                                    MobileReviewView(peer: person.id)
+                                } label: {
+                                    Label("查看此人的回复", systemImage: "tray").frame(minHeight: 44)
+                                }.accessibilityIdentifier("contact-replies-" + person.id)
+                                NavigationLink {
+                                    MobileGrowthView(peer: person.id)
+                                } label: {
+                                    Label("联系人的表达", systemImage: "leaf").frame(minHeight: 44)
+                                }.accessibilityIdentifier("contact-expressions-" + person.id)
+                                if model.demoVisible && person.isSelected {
+                                    Button {
+                                        showsPractice = model.startContactPractice(person.id)
+                                    } label: {
+                                        Label("练习回复", systemImage: "play.circle").frame(minHeight: 44)
+                                    }.disabled(model.isBusy)
+                                        .accessibilityIdentifier("contact-practice-" + person.id)
+                                }
+                            }.mobileSurface()
                             if model.isDemo {
                                 Text("以下为虚构演示会话").font(.caption).foregroundStyle(MobileTheme.muted).frame(maxWidth: .infinity)
                                 ForEach(model.thread(contactID)) { message in
@@ -72,8 +91,6 @@ struct MobileChatDetailView: View {
                             } else {
                                 ContentUnavailableView("完整会话请在微信核对", systemImage: "bubble.left.and.bubble.right", description: Text("移动端展示服务状态与候选决策，不代替微信的聊天历史。"))
                             }
-                            Button(action: openReview) { Label("查看待回复与接手状态", systemImage: "tray") }
-                                .buttonStyle(.bordered).frame(maxWidth: .infinity)
                         }.padding(20).mobilePage()
                     }.onChange(of: model.messages.count) { _, _ in
                         if let last = model.thread(contactID).last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
@@ -95,5 +112,6 @@ struct MobileChatDetailView: View {
             }
         }.background(MobileTheme.background).navigationTitle(model.contact(contactID)?.name ?? "会话")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(isPresented: $showsPractice) { MobileReviewView(peer: contactID) }
     }
 }

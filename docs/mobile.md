@@ -1,4 +1,4 @@
-# 智了 v0.4.1 原生移动端
+# 智了 v0.5 原生移动端
 
 `Mobile/ZhiliaoMobile.xcodeproj` 是 iOS 17+ 的原生 SwiftUI 应用，支持 iPhone 与 iPad。它与 Mac 共用仓库里的 `Sources/Core`，Xcode 使用相对路径直接引用，不维护第二份 AppModel、CicadaModel 或候选状态。
 
@@ -39,6 +39,9 @@
 
 ## 体验范围
 
+- 待回复页可按待处理、历史和失败查看，也可按联系人、来信或实际回复搜索。
+- 在联系人详情可查看该人的回复与表达，离线模式可给已勾选的单个虚构联系人练习。
+
 - 首页保留运行状态、一个主要开始/体验或暂停入口、待回复入口和联系人数量，分主题的操作说明放在“设置 → 使用帮助”。
 - 首次打开显示四步新手指引；可以上一步、继续或跳过。完成或跳过后不再自动出现，在首页“帮助”或“设置 → 新手指引”可重看。
 - 点“开始练习”可为最多两位当前没有待处理卡片的已选虚构联系人新增练习卡。练习卡等你手动操作，已有普通候选仍按运行状态处理。“打开设置”只切换页面。已有接手编辑或反馈会优先展示，草稿会保留。
@@ -53,9 +56,9 @@
 
 ## 隔离与资源
 
-移动预览包标识为 `com.zhiliao.mobile.preview.v041`，控制令牌服务为 `com.zhiliao.mobile.preview.v041.control`。旧版应用、其数据与凭据保持独立。手机不包含 Mac Runtime、Python、个人提示词、聊天数据库或原始账号资料。
+移动预览包标识为 `com.zhiliao.mobile.preview.v05`，控制令牌服务为 `com.zhiliao.mobile.preview.v05.control`。旧版应用、其数据与凭据保持独立。手机不包含 Mac Runtime、Python、个人提示词、聊天数据库或原始账号资料。
 
-Mac 的 `LocalWeChatClient` 只在 macOS 编译。共享 AppModel 通过可选 `LocalRuntimeServing` 接口访问维护能力；iOS 工厂明确返回不可用。Mac v0.4.1 预览也使用独立的应用标识和令牌服务。
+Mac 的 `LocalWeChatClient` 只在 macOS 编译。共享 AppModel 通过可选 `LocalRuntimeServing` 接口访问维护能力；iOS 工厂明确返回不可用。Mac v0.5 预览也使用独立的应用标识和令牌服务。
 
 `Mobile/Resources/Assets.xcassets` 使用本仓库现有智了图片，保留根目录 MIT 许可证与第三方说明。公开移动资源不包含 `system-v31.md`。
 
@@ -69,7 +72,7 @@ tools/mobile-test.sh phone
 tools/mobile-test.sh pad
 ```
 
-测试脚本每轮新建一个带随机后缀的临时“智了 v0.4.1”模拟器，结束后只关闭并删除本轮创建的设备，保留测试报告；不使用真机、旧版模拟器或交互预览的数据。它也会打开 Simulator 宿主界面。v0.3 验证期间，本机 iPadOS 26.5 的旧测试设备曾出现合成触摸不触发操作、激活点无效；新建隔离设备后完整流程通过，尚不能据此认定系统故障。两个设备依次运行；构建和测试使用单任务设置，减少内存占用。报告与截图附件位于 `build/TestResults/`，可用 Xcode 打开 `.xcresult` 查看。
+测试脚本每轮新建一个带随机后缀的临时“智了 v0.5”模拟器，结束后只关闭并删除本轮创建的设备，保留测试报告；不使用真机、旧版模拟器或交互预览的数据。它也会打开 Simulator 宿主界面。v0.3 验证期间，本机 iPadOS 26.5 的旧测试设备曾出现合成触摸不触发操作、激活点无效；新建隔离设备后完整流程通过，尚不能据此认定系统故障。两个设备依次运行；构建和测试使用单任务设置，减少内存占用。报告与截图附件位于 `build/TestResults/`，可用 Xcode 打开 `.xcresult` 查看。
 
 ```sh
 tools/mobile-run.sh phone

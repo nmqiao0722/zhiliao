@@ -3,9 +3,17 @@ import SwiftUI
 struct MobileReviewView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var cicada: CicadaModel
-    @State private var showHistory = false
+    var peer: String? = nil
+    @State private var scope = ReplyQueueScope.pending
+    @State private var search = ""
+    @State private var showsAllContacts = false
+    private var currentPeer: String? { showsAllContacts ? nil : peer }
+    private var peerName: String? {
+        guard let currentPeer else { return nil }
+        return model.contact(currentPeer)?.name ?? cicada.cards.first { $0.peer == currentPeer }?.contactName ?? "联系人"
+    }
     private var rows: [CicadaCard] {
-        cicada.cards.reversed().filter { showHistory || ["ready", "editing", "paused", "submitting"].contains($0.state) }
+        ReplyQueue.rows(cards: cicada.cards, scope: scope, search: search, peer: currentPeer)
     }
     var body: some View {
         ScrollView {
@@ -24,7 +32,25 @@ struct MobileReviewView: View {
                         .buttonStyle(.bordered).disabled(model.isBusy).accessibilityIdentifier("review-run-toggle")
                 }
                 Text(cicada.modeLabel).font(.caption).foregroundStyle(MobileTheme.muted)
-                if model.isDemo && model.running {
+                Picker("查看范围", selection: $scope) {
+                    ForEach(ReplyQueueScope.allCases) { item in
+                        Text(item.title).tag(item)
+                    }
+                }.pickerStyle(.segmented).accessibilityIdentifier("reply-queue-scope")
+                if let peerName {
+                    HStack {
+                        Label(peerName, systemImage: "person").lineLimit(1)
+                            .accessibilityIdentifier("reply-contact-filter")
+                        Spacer()
+                        Button("查看全部联系人") { showsAllContacts = true }
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("reply-contact-clear")
+                    }.font(.subheadline)
+                }
+                TextField("搜索联系人、来信或回复", text: $search)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("reply-queue-search")
+                if model.isDemo && model.running && currentPeer == nil && scope == .pending {
                     Button {
                         guard model.isDemo && !model.isBusy && model.selectedCount > 0 else { return }
                         model.startPairDemo()
@@ -34,10 +60,8 @@ struct MobileReviewView: View {
                     }.disabled(model.isBusy || model.selectedCount == 0)
                         .accessibilityIdentifier("review-demo-pair")
                 }
-                Toggle("显示最近记录", isOn: $showHistory).font(.subheadline)
-                    .accessibilityIdentifier("review-show-history")
                 if rows.isEmpty {
-                    ContentUnavailableView("暂时没有待处理回复", systemImage: "tray", description: Text(model.isDemo ? "从智了首页体验两位好友同时来信。" : "服务端的新候选会出现在这里。"))
+                    ContentUnavailableView(emptyTitle, systemImage: "tray")
                         .frame(minHeight: 250)
                 }
                 ForEach(rows) { card in MobileReviewCard(card: card) }
@@ -46,6 +70,15 @@ struct MobileReviewView: View {
         .navigationTitle("待回复").navigationBarTitleDisplayMode(.inline)
         .background(MobileTheme.background)
         .refreshable { await model.refreshCloud(); await cicada.refresh() }
+    }
+
+    private var emptyTitle: String {
+        if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "没有匹配的回复" }
+        switch scope {
+        case .pending: return "暂时没有待处理回复"
+        case .history: return "暂无回复历史"
+        case .failed: return "暂无失败回复"
+        }
     }
 }
 

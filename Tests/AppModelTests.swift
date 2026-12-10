@@ -48,6 +48,45 @@ final class AppModelTests: XCTestCase {
     }
 
     @MainActor
+    func testContactPracticeUsesOnlyThatContactsApprovedExpressionAndKeepsItsPendingCard() async throws {
+        let defaults = isolatedDefaults()
+        let cicada = CicadaModel(defaults: defaults, now: { 100 }, automatic: false)
+        let model = AppModel(defaults: defaults, tokenStore: MemoryTokenStore(), cicada: cicada)
+        let selected = model.contacts.filter(\.isSelected)
+        let first = try XCTUnwrap(selected.first)
+        let second = try XCTUnwrap(selected.dropFirst().first)
+        let unselected = try XCTUnwrap(model.contacts.first { !$0.isSelected })
+        XCTAssertFalse(model.startContactPractice(unselected.id))
+        XCTAssertFalse(model.running)
+        model.updateDraft("原来的草稿", for: first.id)
+        XCTAssertTrue(model.startContactPractice(first.id))
+        let source = try XCTUnwrap(cicada.cards.last)
+        XCTAssertEqual(source.peer, first.id)
+        XCTAssertEqual(source.state, "editing")
+        XCTAssertNil(source.deadline)
+        XCTAssertTrue(model.startContactPractice(first.id))
+        XCTAssertEqual(cicada.cards, [source])
+        XCTAssertEqual(model.draft(for: first.id), "原来的草稿")
+        await cicada.cancel(cardID: source.id)
+        let saved = await cicada.recordFeedback(cardID: source.id, tag: "not_me", rewrite: ["它认准你的包了"],
+                                                scope: "peer", approved: true)
+        XCTAssertTrue(saved)
+
+        XCTAssertTrue(model.startContactPractice(second.id))
+        let other = try XCTUnwrap(cicada.cards.last)
+        XCTAssertEqual(other.peer, second.id)
+        XCTAssertNotEqual(other.candidates.first?.messages, ["它认准你的包了"])
+        await cicada.cancel(cardID: other.id)
+        let generalSaved = await cicada.recordFeedback(cardID: other.id, tag: "not_me", rewrite: ["这猫真会挑地方"],
+                                                       scope: "general", approved: true)
+        XCTAssertTrue(generalSaved)
+        XCTAssertTrue(model.startContactPractice(first.id))
+        XCTAssertEqual(cicada.cards.last?.candidates.first?.messages, ["它认准你的包了"])
+        XCTAssertTrue(model.startContactPractice(second.id))
+        XCTAssertEqual(cicada.cards.last?.candidates.first?.messages, ["这猫真会挑地方"])
+    }
+
+    @MainActor
     func testResetTouchesOnlyThisAppsDemoAndCreatesFreshSampleIDs() async throws {
         let defaults = isolatedDefaults()
         defaults.set("保留其他应用设置", forKey: "unrelated.setting")

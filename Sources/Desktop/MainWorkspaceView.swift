@@ -31,6 +31,29 @@ enum WorkspaceSection: String, CaseIterable, Identifiable {
 @MainActor
 final class WorkspaceNavigation: ObservableObject {
     @Published var selection: WorkspaceSection = .overview
+    @Published var replyScope: ReplyQueueScope = .pending
+    @Published var replySearch = ""
+    @Published var replyPeerID: String?
+    @Published var expressionScope: ExpressionLibraryScope = .all
+
+    func openReplies(peerID: String? = nil, scope: ReplyQueueScope = .pending) {
+        replyScope = scope
+        replySearch = ""
+        replyPeerID = peerID
+        selection = .replies
+    }
+
+    func openExpressions(peerID: String? = nil) {
+        expressionScope = peerID.map(ExpressionLibraryScope.peer) ?? .all
+        selection = .growth
+    }
+
+    func resetFilters() {
+        replyScope = .pending
+        replySearch = ""
+        replyPeerID = nil
+        expressionScope = .all
+    }
 }
 
 @MainActor
@@ -97,6 +120,7 @@ struct MainWorkspaceView: View {
         .onAppear { syncPrompt(); ensureContactSelection() }
         .onChange(of: app.promptEditContext) { _, _ in syncPrompt() }
         .onChange(of: app.contacts.map(\.id)) { _, _ in ensureContactSelection() }
+        .onChange(of: app.cloudConnected) { _, _ in navigation.resetFilters() }
         .sheet(isPresented: Binding(get: { guide.isPresented }, set: { if !$0 { guide.complete() } })) {
             DesktopFirstRunGuideView(guide: guide, canPractice: app.demoVisible, isBusy: app.isBusy,
                                     onDemo: {
@@ -144,13 +168,19 @@ struct MainWorkspaceView: View {
                         .font(.system(size: 12)).padding(.vertical, 5).contentShape(Rectangle())
                 }.accessibilityIdentifier("guide-reopen")
                 Spacer()
-                Text("v0.4.3").font(.system(size: 10, design: .monospaced))
+                Text("v0.5").font(.system(size: 10, design: .monospaced))
             }.foregroundStyle(PetTheme.muted).padding(.horizontal, 24).padding(.bottom, 20)
         }.frame(width: 176).background(Color.black.opacity(0.23))
     }
 
     private func navigationItem(_ section: WorkspaceSection) -> some View {
-        Button { navigation.selection = section } label: {
+        Button {
+            switch section {
+            case .replies: navigation.openReplies()
+            case .growth: navigation.openExpressions()
+            default: navigation.selection = section
+            }
+        } label: {
             HStack(spacing: 11) {
                 Image(systemName: section.symbol).font(.system(size: 14)).frame(width: 20)
                 Text(section.title).font(.system(size: 13, weight: navigation.selection == section ? .semibold : .regular))
@@ -204,7 +234,9 @@ struct MainWorkspaceView: View {
                              navigateSection: { section in
                                  navigation.selection = section == 1 ? .growth : (section == 2 ? .connection : .replies)
                              },
-                             openPrompt: { navigation.selection = .prompt })
+                             openPrompt: { navigation.selection = .prompt },
+                             replyScope: $navigation.replyScope, replySearch: $navigation.replySearch,
+                             replyPeerID: $navigation.replyPeerID, expressionScope: $navigation.expressionScope)
             .id(navigation.selection)
             .padding(.horizontal, 20).padding(.bottom, 18)
         }
@@ -237,8 +269,8 @@ struct MainWorkspaceView: View {
                         Text(cicada.pendingCount > 0 ? "待回复 · \(cicada.pendingCount)" : "最近动态")
                             .font(.system(size: 13, weight: .medium))
                         Spacer()
-                        if !overviewCards.isEmpty {
-                            Button("查看全部") { navigation.selection = .replies }
+                        if let first = overviewCards.first {
+                            Button("查看全部") { navigation.openReplies(scope: replyScope(for: first)) }
                                 .font(.system(size: 11)).foregroundStyle(PetTheme.muted)
                         }
                     }
@@ -247,7 +279,7 @@ struct MainWorkspaceView: View {
                         Text("暂无来信").font(.system(size: 12)).foregroundStyle(PetTheme.muted)
                     } else {
                         ForEach(overviewCards) { card in
-                            Button { navigation.selection = .replies } label: {
+                            Button { navigation.openReplies(peerID: card.peer, scope: replyScope(for: card)) } label: {
                                 HStack(alignment: .top, spacing: 11) {
                                     avatar(card.contactName, size: 31)
                                     VStack(alignment: .leading, spacing: 5) {
@@ -291,7 +323,7 @@ struct MainWorkspaceView: View {
             navigation.selection = .contacts
         } else {
             app.toggleRunning()
-            navigation.selection = .replies
+            navigation.openReplies()
         }
     }
 
@@ -302,7 +334,15 @@ struct MainWorkspaceView: View {
             return
         }
         app.startPairDemo(holdForPractice: holdForPractice)
-        navigation.selection = .replies
+        navigation.openReplies()
+    }
+
+    private func replyScope(for card: CicadaCard) -> ReplyQueueScope {
+        switch card.state {
+        case "sent", "cancelled": return .history
+        case "error": return .failed
+        default: return .pending
+        }
     }
 
     private var overviewCards: [CicadaCard] {
@@ -323,10 +363,8 @@ struct MainWorkspaceView: View {
                 Spacer()
                 Text("已选 \(app.selectedCount) / \(app.contacts.count)").font(.system(size: 11)).foregroundStyle(PetTheme.gold)
             }.padding(12).background(panel, in: RoundedRectangle(cornerRadius: 10))
-            if !app.isDemo {
-                Text("这里的备注只保留在本次使用中；联系人勾选会保存并立即生效。")
-                    .font(.system(size: 11)).foregroundStyle(PetTheme.muted)
-            }
+            Text(app.isDemo ? "界面备注不参与生成回复。" : "备注仅在本次使用中显示，不参与生成回复。勾选立即生效。")
+                .font(.system(size: 11)).foregroundStyle(PetTheme.muted)
             ScrollView {
                 LazyVStack(spacing: 9) {
                     ForEach(filteredContacts) { person in
@@ -337,12 +375,13 @@ struct MainWorkspaceView: View {
                                     Text(person.name).font(.system(size: 13, weight: .medium))
                                     Text(person.tagline).font(.system(size: 10)).foregroundStyle(PetTheme.muted).lineLimit(1)
                                 }
-                                TextField("添加备注：关系、称呼或交流偏好", text: Binding(
+                                TextField("添加界面备注", text: Binding(
                                     get: { app.contact(person.id)?.note ?? "" },
                                     set: { app.updateNote(person.id, $0) }))
                                     .textFieldStyle(.plain).font(.system(size: 11)).foregroundStyle(PetTheme.muted)
                                     .accessibilityLabel("\(person.name)的备注")
                             }.frame(maxWidth: .infinity, alignment: .leading)
+                            contactActions(person)
                             Toggle("回复\(person.name)", isOn: Binding(get: { app.contact(person.id)?.isSelected ?? false },
                                                                           set: { app.setSelected(person.id, $0) }))
                                 .labelsHidden().toggleStyle(.switch).controlSize(.small).disabled(app.isBusy)
@@ -353,6 +392,25 @@ struct MainWorkspaceView: View {
                 }
             }
         }.padding(.horizontal, 26).padding(.bottom, 22)
+    }
+
+    private func contactActions(_ person: Person) -> some View {
+        HStack(spacing: 10) {
+            Button("查看回复") { navigation.openReplies(peerID: person.id) }
+                .accessibilityIdentifier("contact-replies-\(person.id)")
+                .help("查看\(person.name)的回复")
+            Button("联系人的表达") { navigation.openExpressions(peerID: person.id) }
+                .accessibilityIdentifier("contact-expressions-\(person.id)")
+                .help("打开\(person.name)的表达")
+            if app.demoVisible && person.isSelected {
+                Button("练习回复") {
+                    if app.startContactPractice(person.id) { navigation.openReplies(peerID: person.id) }
+                }
+                .disabled(app.isBusy)
+                .accessibilityIdentifier("contact-practice-\(person.id)")
+                .help("练习给\(person.name)回复")
+            }
+        }.font(.system(size: 11)).foregroundStyle(PetTheme.gold).fixedSize()
     }
 
     private var selectedPerson: Person? { app.contacts.first { $0.id == selectedContactID } }
@@ -450,7 +508,7 @@ struct MainWorkspaceView: View {
                     .font(.system(size: 9)).foregroundStyle(PetTheme.muted).padding(.horizontal, 15).padding(.bottom, 12)
             } else {
                 emptyState("完整会话请在微信查看", detail: "在微信查看完整记录，或前往待回复选择和改稿。", symbol: "bubble.left.and.text.bubble.right")
-                Button("查看待回复") { navigation.selection = .replies }
+                Button("查看待回复") { navigation.openReplies(peerID: person.id) }
                     .font(.system(size: 12)).foregroundStyle(PetTheme.gold).padding(.horizontal, 24).padding(.bottom, 24)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

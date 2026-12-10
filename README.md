@@ -28,6 +28,12 @@
 
 Zhiliao is a native macOS reply workspace with a floating cicada companion. The public demo uses synthetic conversations and does not access WeChat or send messages. Real WeChat integration remains experimental and requires a running Mac, local configuration, and explicit permissions.
 
+## v0.5 · 回复整理与联系人专属表达
+
+- 待回复可切换「待处理」「历史」「失败」，支持按联系人、来信和实际回复搜索。
+- 从联系人直接查看此人的回复和表达。已认可且启用的专属表达优先作为他个人的语气参考。
+- 离线模式可只给一位联系人练习。练习没有倒计时，可在保存专属改稿后再练一次核对候选。
+
 ## v0.4.3 · Mac 来信提醒
 
 春秋蝉可以只显示待回复数量。右键取消勾选「来信时弹出气泡」，需要时从桌宠或菜单栏打开「查看待回复」。智了在前台时按 `⌘2` 也能打开。

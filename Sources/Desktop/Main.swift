@@ -19,7 +19,7 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        app = AppModel(tokenStore: KeychainTokenStore(service: "com.zhiliao.preview.v043.control"))
+        app = AppModel(tokenStore: KeychainTokenStore(service: "com.zhiliao.preview.v05.control"))
         let reply = DesktopReplyView(app: app, model: app.cicada, workspace: replyUI, pet: presence,
                                     dismiss: { [weak self] in self?.windows.hideReply() },
                                     requestEditingFocus: { [weak self] in self?.windows.focusReplyForEditing() },
@@ -251,7 +251,8 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
     @objc private func togglePetQuietMotion() { presence.quietMotion.toggle() }
     @objc private func togglePetAutomaticPopup() { presence.automaticallyShowsReplyBubble.toggle() }
     private func openWorkspace(_ section: WorkspaceSection) {
-        navigation.selection = section
+        if section == .replies { navigation.openReplies() }
+        else { navigation.selection = section }
         windows.hideReply()
         showMain()
     }

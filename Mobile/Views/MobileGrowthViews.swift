@@ -7,25 +7,32 @@ struct MobileGrowthView: View {
     @State private var search = ""
     @State private var status = ExpressionLibraryStatus.all
     @State private var appliesTo = "all"
+    var peer: String? = nil
     private var rows: [CicadaFeedback] {
-        let scope: ExpressionLibraryScope = appliesTo == "all" ? .all : (appliesTo == "general" ? .general : .peer(appliesTo))
+        let scope: ExpressionLibraryScope = peer.map(ExpressionLibraryScope.peer)
+            ?? (appliesTo == "all" ? .all : (appliesTo == "general" ? .general : .peer(appliesTo)))
         return ExpressionLibrary.rows(feedback: cicada.feedback, scope: scope, status: status, search: search)
     }
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
-                Text("表达，会一点点长成。")
-                    .font(.title2.weight(.semibold))
+                if let peer {
+                    Text("\(model.contact(peer)?.name ?? "联系人")的表达").font(.headline)
+                    Text("显示这位联系人的表达以及通用表达。")
+                        .font(.subheadline).foregroundStyle(MobileTheme.muted)
+                }
                 Text("只有你明确认可的改写，才会成为语气参考。原始来信与回复保留在同一条记录里，随时可以停用或删除。")
                     .font(.subheadline).foregroundStyle(MobileTheme.muted)
                 Picker("筛选", selection: $status) {
                     ForEach(ExpressionLibraryStatus.allCases) { value in Text(value.title).tag(value) }
                 }.pickerStyle(.segmented)
-                Picker("适用于", selection: $appliesTo) {
-                    Text("全部联系人").tag("all")
-                    Text("通用参考").tag("general")
-                    ForEach(model.contacts) { person in Text(person.name).tag(person.id) }
-                }.accessibilityIdentifier("feedback-contact-filter")
+                if peer == nil {
+                    Picker("适用于", selection: $appliesTo) {
+                        Text("全部联系人").tag("all")
+                        Text("通用参考").tag("general")
+                        ForEach(model.contacts) { person in Text(person.name).tag(person.id) }
+                    }.accessibilityIdentifier("feedback-contact-filter")
+                }
                 if rows.isEmpty {
                     ContentUnavailableView("还没有语气记录", systemImage: "leaf", description: Text("在回复记录里告诉智了，哪里像你，哪里需要调整。"))
                 }

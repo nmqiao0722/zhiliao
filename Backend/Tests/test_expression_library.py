@@ -62,6 +62,15 @@ class ExpressionLibraryTests(unittest.TestCase):
             db.execute('UPDATE feedback SET approved=0 WHERE id=?', (identifier,))
         self.assertEqual(self.store.examples('another-peer'), [])
 
+    def test_contact_expression_takes_priority_over_newer_general_reference(self):
+        _, personal = self.source('personal')
+        self.store.feedback(self.body(personal, rewrite=['仅这位的表达']))
+        self.now += 1
+        _, general = self.source('general')
+        self.store.feedback(self.body(general, scope='general', rewrite=['通用表达']))
+        self.assertEqual(self.store.examples(personal['peer']), [['仅这位的表达'], ['通用表达']])
+        self.assertEqual(self.store.examples('different-person'), [['通用表达']])
+
     def test_stale_feedback_write_conflicts_without_losing_latest_edit_or_toggle(self):
         _, card = self.source()
         self.store.feedback(self.body(card, feedback_revision=0))

@@ -6,18 +6,23 @@ struct ExpressionLibraryPanel: View {
     @ObservedObject var workspace: ReplyWorkspace
     let requestEditingFocus: () -> Void
     let showReplies: () -> Void
+    var scopeSelection: Binding<ExpressionLibraryScope>? = nil
     @State private var scope: ExpressionLibraryScope = .all
     @State private var status: ExpressionLibraryStatus = .all
     @State private var search = ""
     @State private var deleting: String?
 
     private var rows: [CicadaFeedback] {
-        ExpressionLibrary.rows(feedback: model.feedback, scope: scope, status: status, search: search)
+        ExpressionLibrary.rows(feedback: model.feedback, scope: currentScope.wrappedValue, status: status, search: search)
     }
+
+    private var currentScope: Binding<ExpressionLibraryScope> { scopeSelection ?? $scope }
 
     private struct Peer: Identifiable { let id: String; let name: String }
     private var peers: [Peer] {
-        Set(model.feedback.map(\.peer)).map { id in
+        var ids = Set(model.feedback.map(\.peer))
+        if case let .peer(id) = currentScope.wrappedValue { ids.insert(id) }
+        return ids.map { id in
             Peer(id: id, name: app.contact(id)?.name ?? model.feedback.first(where: { $0.peer == id })?.contactName ?? "此前的联系人")
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
@@ -44,13 +49,19 @@ struct ExpressionLibraryPanel: View {
 
     private var library: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("我的表达库").font(.headline)
-            Text("\(model.approvedExampleCount) 条参考中 · 只收录你明确认可的改稿")
+            if case let .peer(id) = currentScope.wrappedValue {
+                Text("\(app.contact(id)?.name ?? "联系人")的表达").font(.headline)
+                Text("显示这位联系人的表达以及通用表达。")
+                    .font(.caption).foregroundStyle(PetTheme.muted)
+            } else {
+                Text("我的表达库").font(.headline)
+            }
+            Text("\(ExpressionLibrary.rows(feedback: model.feedback, scope: currentScope.wrappedValue, status: .active).count) 条参考中 · 仅收录你认可的改稿")
                 .font(.caption).foregroundStyle(PetTheme.muted)
             Picker("状态", selection: $status) {
                 ForEach(ExpressionLibraryStatus.allCases) { value in Text(value.title).tag(value) }
             }.pickerStyle(.segmented).accessibilityIdentifier("expression-status-filter")
-            Picker("适用于", selection: $scope) {
+            Picker("适用于", selection: currentScope) {
                 Text("全部联系人").tag(ExpressionLibraryScope.all)
                 Text("通用表达").tag(ExpressionLibraryScope.general)
                 ForEach(peers) { peer in Text(peer.name).tag(ExpressionLibraryScope.peer(peer.id)) }

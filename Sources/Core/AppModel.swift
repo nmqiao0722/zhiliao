@@ -132,7 +132,8 @@ final class AppModel: ObservableObject {
         receiveDemo(text, from: id, clearComposer: true)
     }
 
-    private func receiveDemo(_ text: String, from id: String, clearComposer: Bool) {
+    private func receiveDemo(_ text: String, from id: String, clearComposer: Bool,
+                             holdForPractice: Bool = false) {
         guard isDemo else {
             notice = "云端暂不支持在这里发送手写消息或查看完整历史，请在微信核对实际会话。"
             return
@@ -145,7 +146,7 @@ final class AppModel: ObservableObject {
         if clearComposer { drafts.removeValue(forKey: id) }
         persistDemo()
         if running && person.isSelected {
-            cicada.receiveDemo(peer: id, name: person.name, incoming: text)
+            cicada.receiveDemo(peer: id, name: person.name, incoming: text, holdForPractice: holdForPractice)
         } else {
             notice = running ? "这位模拟联系人未勾选，智了不会自动回复。" : "模拟来信已加入；开启演示运行后，新来信会触发模拟回复。"
         }
@@ -168,6 +169,22 @@ final class AppModel: ObservableObject {
         if !running { toggleRunning() }
         guard running else { return }
         cicada.simulate(holdForPractice: holdForPractice)
+    }
+
+    /// Opens or creates a held reply for exactly one selected demo contact.
+    /// An existing candidate or draft takes precedence over new practice data.
+    func startContactPractice(_ id: String) -> Bool {
+        guard demoVisible, !isBusy, contact(id)?.isSelected == true else { return false }
+        if cicada.cards.contains(where: { $0.peer == id && $0.isPending }) { return true }
+        if !running { toggleRunning() }
+        guard running else { return false }
+        let reference = cicada.feedback.reversed().first {
+            $0.peer == id && $0.scope == "peer" && $0.isActiveExample
+                && $0.sourceIncoming?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        }
+        receiveDemo(reference?.sourceIncoming ?? "这猫把我包当窝了", from: id,
+                    clearComposer: false, holdForPractice: true)
+        return true
     }
 
     func setSelected(_ id: String, _ selected: Bool) {

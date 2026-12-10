@@ -58,6 +58,27 @@ final class CicadaModelTests: XCTestCase {
         XCTAssertEqual(sent, ["p1", "p2"])
     }
 
+    @MainActor func testQueueFiltersKeepSameNameContactsSeparateAndSearchOnlyActualReplyText() throws {
+        let (model, _, _) = fixture()
+        model.simulate(holdForPractice: true)
+        let held = try XCTUnwrap(model.cards.first)
+        var failed = try XCTUnwrap(model.cards.last)
+        failed.contactName = held.contactName
+        failed.state = "error"
+        failed.incoming = "另一条来信"
+        var sent = held
+        sent.id = "sent-earlier"
+        sent.state = "sent"
+        sent.chosenMessages = ["后来改成这句"]
+        let cards = [sent, held, failed]
+        XCTAssertEqual(ReplyQueue.rows(cards: cards, scope: .pending), [held])
+        XCTAssertEqual(ReplyQueue.rows(cards: cards, scope: .history), [failed, sent])
+        XCTAssertEqual(ReplyQueue.rows(cards: cards, scope: .failed, peer: held.peer), [])
+        XCTAssertEqual(ReplyQueue.rows(cards: cards, scope: .failed, search: held.contactName), [failed])
+        XCTAssertEqual(ReplyQueue.rows(cards: cards, scope: .history, search: "  后来改成  "), [sent])
+        XCTAssertEqual(ReplyQueue.rows(cards: cards, scope: .history, search: "挑地方"), [])
+    }
+
     @MainActor func testChoiceImmediatelyCommitsOnlyOneCandidateAndTimeoutLoses() async throws {
         let (model, clock, _) = fixture()
         var sent: [[String]] = []; model.onDemoSend = { _, rows in sent.append(rows) }

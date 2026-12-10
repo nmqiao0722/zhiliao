@@ -6,7 +6,7 @@ struct MobileSettingsView: View {
     @EnvironmentObject private var promptDraft: MobilePromptDraft
     @EnvironmentObject private var guide: FirstRunGuide
     @State private var confirmReset = false
-    @AppStorage("mobile.v041.quiet-motion") private var quietMotion = false
+    @AppStorage("mobile.v05.quiet-motion") private var quietMotion = false
     var body: some View {
         List {
             Section("回复") {
@@ -45,7 +45,7 @@ struct MobileSettingsView: View {
                 }
             }
             Section {
-                Text("智了 · v0.4.1").font(.caption).foregroundStyle(MobileTheme.muted)
+                Text("智了 · v0.5").font(.caption).foregroundStyle(MobileTheme.muted)
             }
         }.scrollContentBackground(.hidden).background(MobileTheme.background).navigationTitle("设置")
     }
@@ -97,7 +97,7 @@ struct MobileUsageHelpView: View {
                 DisclosureGroup("修改提示词和自己的语气") {
                     helpLines([
                         "1. 打开「设置」→「回复提示词」，修改后点「保存提示词」。",
-                        "2. 在「待回复」打开「显示最近记录」，找到已处理的回复，点「这次，像不像我？」。",
+                        "2. 在「待回复」切到「历史」，找到已处理的回复，点「这次，像不像我？」。",
                         "3. 写下「换成你的说法」，确认认可后点「保存语气记录」；可在「成长」编辑、停用或删除。",
                         "离线演示使用固定文本，修改提示词不会立刻改变演示回复。连接真实服务后，才由模型执行提示词。"
                     ])
