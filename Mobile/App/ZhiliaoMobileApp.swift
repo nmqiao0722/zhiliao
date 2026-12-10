@@ -23,7 +23,7 @@ struct ZhiliaoMobileApp: App {
         let testCicada = ProcessInfo.processInfo.arguments.contains("--ui-testing")
             ? CicadaModel(defaults: defaults, now: { 100 }, automatic: false) : nil
         _model = StateObject(wrappedValue: AppModel(defaults: defaults,
-            tokenStore: KeychainTokenStore(service: "com.zhiliao.mobile.preview.v05.control"), cicada: testCicada))
+            tokenStore: KeychainTokenStore(service: "com.zhiliao.mobile.preview.v06.control"), cicada: testCicada))
         _workspace = StateObject(wrappedValue: ReplyWorkspace(defaults: defaults))
         _promptDraft = StateObject(wrappedValue: MobilePromptDraft(defaults: defaults))
         _draftRevisions = StateObject(wrappedValue: MobileDraftRevisions(defaults: defaults))

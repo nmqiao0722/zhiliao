@@ -77,6 +77,31 @@ final class CicadaModelTests: XCTestCase {
         XCTAssertEqual(ReplyQueue.rows(cards: cards, scope: .failed, search: held.contactName), [failed])
         XCTAssertEqual(ReplyQueue.rows(cards: cards, scope: .history, search: "  后来改成  "), [sent])
         XCTAssertEqual(ReplyQueue.rows(cards: cards, scope: .history, search: "挑地方"), [])
+        XCTAssertEqual(ReplyQueue.rows(cards: cards, scope: .failed, search: "后来改成",
+                                       editDrafts: [failed.id: "后来改成保留在这里"]), [failed])
+        XCTAssertEqual(ReplyQueue.rows(cards: cards, scope: .failed, search: "后来改成", peer: held.peer,
+                                       editDrafts: [failed.id: "后来改成保留在这里"]), [])
+    }
+
+    @MainActor func testExpiresFirstPendingOrderDoesNotMoveExistingDraftOrItsContact() throws {
+        let (model, clock, _) = fixture()
+        model.receiveDemo(peer: "p1", name: "小夏", incoming: "留着改", holdForPractice: true)
+        model.receiveDemo(peer: "p1", name: "小夏", incoming: "等前一条")
+        model.receiveDemo(peer: "p2", name: "阿晴", incoming: "普通来信")
+        let held = model.cards[0]
+        let queued = model.cards[1]
+        let ready = model.cards[2]
+        var sooner = ready
+        sooner.id = "ready-sooner"
+        sooner.deadline = try XCTUnwrap(ready.deadline) - 1
+        let rows = [held, queued, ready, sooner]
+        XCTAssertEqual(ReplyQueue.rows(cards: rows, scope: .pending), [sooner, ready, held, queued])
+        XCTAssertEqual(ReplyQueue.rows(cards: rows, scope: .pending, peer: held.peer), [held, queued])
+        XCTAssertEqual(model.countdownLabel(for: ready), "3 秒后自动提交")
+        XCTAssertEqual(queued.displayStatus(running: true, isDemo: true), "等该联系人前一条")
+        clock.time = try XCTUnwrap(ready.deadline)
+        XCTAssertEqual(model.countdownLabel(for: ready), "正在确认进度")
+        XCTAssertTrue(model.cards.allSatisfy { $0.chosenMessages.isEmpty })
     }
 
     @MainActor func testChoiceImmediatelyCommitsOnlyOneCandidateAndTimeoutLoses() async throws {

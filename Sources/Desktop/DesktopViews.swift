@@ -125,6 +125,7 @@ struct DesktopReplyView: View {
     @State private var server = ""
     @State private var token = ""
     @State private var contactSearch = ""
+    @State private var copiedRecord: (id: String, revision: Int)?
 
     var initialSection: Int? = nil
     var embedded = false
@@ -146,13 +147,18 @@ struct DesktopReplyView: View {
         return model.cards.first { $0.id == id }
     }
 
+    private var localSendInProgress: Bool {
+        model.isLocal && model.cards.contains { $0.state == "submitting" }
+    }
+
     private var replyRows: [CicadaCard] {
         if embedded {
             return ReplyQueue.rows(cards: model.cards, scope: replyScope.wrappedValue,
-                                   search: replySearch.wrappedValue, peer: replyPeerID.wrappedValue)
+                                   search: replySearch.wrappedValue, peer: replyPeerID.wrappedValue,
+                                   editDrafts: workspace.editDrafts)
         }
-        let pending = model.cards.filter { ["ready", "editing", "paused", "submitting"].contains($0.state) }
-        let recent = model.cards.filter { ["sent", "cancelled", "error"].contains($0.state) }.reversed().prefix(3)
+        let pending = ReplyQueue.rows(cards: model.cards, scope: .pending)
+        let recent = ReplyQueue.rows(cards: model.cards, scope: .history).prefix(3)
         return pending + Array(recent)
     }
     var body: some View {
@@ -315,11 +321,18 @@ struct DesktopReplyView: View {
             HStack {
                 Text(card.contactName).font(.headline)
                 Spacer()
-                TimelineView(.periodic(from: .now, by: 0.2)) { _ in
-                    Text(card.state == "ready" ? "\(model.secondsRemaining(for: card)) 秒后默认" :
-                         (app.isDemo && card.state == "sent" ? "已模拟发出" : card.statusLabel))
-                    .font(.caption).foregroundStyle(PetTheme.gold)
+                Group {
+                    if card.state == "ready" && model.running {
+                        TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+                            Text(model.countdownLabel(for: card))
+                        }
+                    } else if card.state == "ready" {
+                        Text(model.countdownLabel(for: card))
+                    } else {
+                        Text(card.displayStatus(running: model.running, isDemo: model.isDemo))
+                    }
                 }
+                .font(.caption).foregroundStyle(PetTheme.gold)
             }
             Text(card.incoming).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(PetTheme.muted).textSelection(.enabled)
@@ -327,38 +340,28 @@ struct DesktopReplyView: View {
                 HStack {
                     Button(card.state == "editing" ? "继续编辑" : "我改一句") { beginEdit(card) }
                         .accessibilityIdentifier("edit-\(card.id)")
-                        .disabled(!model.running || model.isBusy(for: card.id) || card.state == "paused")
+                        .disabled(model.isBusy(for: card.id) || (card.state != "editing" && !(model.running && card.state == "ready")))
                     Spacer()
                     Button("这条不发") { Task { await model.cancel(cardID: card.id) } }
                         .accessibilityIdentifier("cancel-\(card.id)")
                         .disabled(model.isBusy(for: card.id))
                 }.font(.caption.weight(.medium)).foregroundStyle(PetTheme.gold)
                 ForEach(Array(card.candidates.enumerated()), id: \.element.id) { index, candidate in
-                    Button {
-                        Task { await model.choose(cardID: card.id, candidateID: candidate.id) }
-                    } label: {
-                        HStack(alignment: .top, spacing: 9) {
-                            Image(systemName: card.selectedID == candidate.id ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(PetTheme.gold)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(index == 0 ? "默认回复" : "换个说法")
-                                    .font(.caption2).foregroundStyle(PetTheme.muted)
-                                ForEach(Array(candidate.messages.enumerated()), id: \.offset) { _, text in
-                                    Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                            Spacer(minLength: 0)
-                        }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(PetTheme.gold.opacity(card.selectedID == candidate.id ? 0.12 : 0.04), in: RoundedRectangle(cornerRadius: 12))
-                    }
-                    .accessibilityLabel("发送方案 \(index + 1)：\(candidate.messages.joined(separator: "，"))")
-                    .disabled(!model.running || !card.isActionable || model.isBusy(for: card.id))
+                    candidateView(candidate, for: card, index: index)
                 }
             } else {
-                ForEach(Array(card.chosenMessages.enumerated()), id: \.offset) { _, text in
-                    Text(text).font(.subheadline).padding(8).background(PetTheme.gold.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+                if let record = workspace.record(for: card) {
+                    recordView(title: record.title, text: record.text, card: card)
+                } else if card.state == "submitting" {
+                    ForEach(Array(card.chosenMessages.enumerated()), id: \.offset) { _, text in
+                        Text(text).font(.subheadline).padding(8).background(PetTheme.gold.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+                    }
                 }
                 if !card.error.isEmpty { Text(card.error).font(.caption).foregroundStyle(.orange) }
+                if card.state == "error", !model.isDemo {
+                    Text("手动补发前，先在微信核对这条回复。")
+                        .font(.caption).foregroundStyle(PetTheme.muted)
+                }
                 if ["sent", "cancelled", "error"].contains(card.state) {
                     Button("这句像不像我") {
                         workspace.openFeedback(id: card.id, cards: model.cards, feedback: model.feedback)
@@ -370,17 +373,67 @@ struct DesktopReplyView: View {
         }.padding(12).background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 15))
     }
 
+    private func candidateView(_ candidate: CicadaCandidate, for card: CicadaCard, index: Int) -> some View {
+        let isDefault = card.selectedID == candidate.id
+        let sendTitle = model.isDemo ? "模拟发送" : "发送这版"
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(isDefault ? "默认回复" : "备选回复").font(.caption2).foregroundStyle(PetTheme.muted)
+                Spacer()
+                Button(sendTitle) {
+                    Task { await model.choose(cardID: card.id, candidateID: candidate.id) }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityLabel("\(sendTitle) · 方案 \(index + 1)")
+                .accessibilityIdentifier("send-candidate-\(card.id)-\(candidate.id)")
+                .disabled(!model.running || !card.isActionable || model.isBusy(for: card.id))
+            }
+            ForEach(Array(candidate.messages.enumerated()), id: \.offset) { _, text in
+                Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }
+        }
+        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+        .background(PetTheme.gold.opacity(isDefault ? 0.12 : 0.04), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func recordView(title: String, text: String, card: CicadaCard) -> some View {
+        let copied = copiedRecord?.id == card.id && copiedRecord?.revision == card.revision
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title).foregroundStyle(PetTheme.muted)
+                Spacer()
+                Button {
+                    guard !localSendInProgress,
+                          let current = model.cards.first(where: { $0.id == card.id }),
+                          current.peer == card.peer, current.revision == card.revision,
+                          workspace.record(for: current) == ReplyRecord(title: title, text: text) else { return }
+                    let pasteboard = NSPasteboard.general
+                    pasteboard.clearContents()
+                    if pasteboard.setString(text, forType: .string) { copiedRecord = (card.id, card.revision) }
+                } label: {
+                    Label(copied ? "已复制" : "复制内容", systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                .foregroundStyle(PetTheme.gold)
+                .disabled(localSendInProgress)
+                .accessibilityIdentifier("copy-reply-\(card.id)")
+            }.font(.caption)
+            Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+        }.padding(8).background(PetTheme.gold.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+    }
+
     private func beginEdit(_ card: CicadaCard) {
         let request = workspace.beginEditingRequest()
         Task { @MainActor in
-            if await model.beginEditing(cardID: card.id), workspace.ownsEditingRequest(request),
-               let current = model.cards.first(where: { $0.id == card.id && $0.state == "editing" }) {
-                editText = editDrafts[card.id] ?? (current.chosenMessages.isEmpty
-                            ? current.candidates.first(where: { $0.id == current.selectedID })?.messages ?? []
-                            : current.chosenMessages).joined(separator: "\n")
-                editingID = card.id
-                requestEditingFocus()
-            }
+            guard let current = model.cards.first(where: { $0.id == card.id }) else { return }
+            let held = current.state == "editing" ? true : await model.beginEditing(cardID: current.id)
+            guard held, workspace.ownsEditingRequest(request),
+                  let latest = model.cards.first(where: { $0.id == current.id && $0.state == "editing" }) else { return }
+            editText = editDrafts[latest.id] ?? (latest.chosenMessages.isEmpty
+                        ? latest.candidates.first(where: { $0.id == latest.selectedID })?.messages ?? []
+                        : latest.chosenMessages).joined(separator: "\n")
+            editingID = latest.id
+            requestEditingFocus()
         }
     }
 
@@ -438,7 +491,6 @@ struct DesktopReplyView: View {
                     let messages = lines(submitted)
                     Task { if await model.submitEdit(cardID: id, messages: messages) {
                         if editingID == id && editText == submitted { editingID = nil }
-                        editDrafts.removeValue(forKey: id)
                     } }
                 }.disabled(!model.running || model.isBusy(for: card.id))
                     .foregroundStyle(PetTheme.gold)

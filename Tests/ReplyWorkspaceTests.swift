@@ -60,7 +60,7 @@ final class ReplyWorkspaceTests: XCTestCase {
     }
 
     @MainActor
-    func testTerminalOrMissingCardsDiscardOnlyTheirOwnDrafts() async throws {
+    func testCancelledDraftRemainsReadOnlyWithoutKeepingMissingDraft() async throws {
         let defaults = defaults()
         let person = Person(id: "alice", name: "模拟甲", tagline: "模拟", tintIndex: 0, isSelected: true, note: "", isPinned: false)
         let model = CicadaModel(defaults: defaults, now: { 1000 }, automatic: false)
@@ -75,9 +75,40 @@ final class ReplyWorkspaceTests: XCTestCase {
         XCTAssertEqual(workspace.editDrafts, [id: "我的改稿"])
         await model.cancel(cardID: id)
         workspace.reconcile(cards: model.cards)
-        XCTAssertTrue(workspace.editDrafts.isEmpty)
         XCTAssertNil(workspace.editingID)
-        XCTAssertTrue(ReplyWorkspace(defaults: defaults).editDrafts.isEmpty)
+        let cancelled = try XCTUnwrap(model.cards.first)
+        let retained = ReplyRecord(title: "保留的改稿", text: "我的改稿")
+        XCTAssertEqual(workspace.record(for: cancelled), retained)
+        XCTAssertTrue(cancelled.chosenMessages.isEmpty)
+        XCTAssertEqual(ReplyWorkspace(defaults: defaults).record(for: cancelled), retained)
+    }
+
+    @MainActor
+    func testDraftSurvivesSubmissionAndUncertainReceiptUntilConfirmed() {
+        let defaults = defaults()
+        let workspace = ReplyWorkspace(defaults: defaults)
+        workspace.useDemo(false)
+        var card = CicadaCard(id: "send", peer: "alice", contactName: "小甲", incoming: "来信甲", candidates: [],
+                              selectedID: "", state: "submitting", revision: 1, deadline: nil,
+                              chosenMessages: ["上一版已提交的字"], error: "")
+        var other = card
+        other.id = "other"; other.peer = "bob"; other.state = "editing"
+        workspace.editDrafts = [card.id: "我的改稿\n第二句", other.id: "别人的草稿"]
+        workspace.editingID = card.id
+        workspace.reconcile(cards: [card, other])
+        XCTAssertNil(workspace.editingID)
+        XCTAssertNil(workspace.record(for: card))
+        XCTAssertEqual(workspace.editDrafts.count, 2)
+        card.state = "error"; card.revision += 1
+        workspace.reconcile(cards: [card, other])
+        XCTAssertEqual(workspace.record(for: card), ReplyRecord(title: "保留的改稿", text: "我的改稿\n第二句"))
+        XCTAssertNil(defaults.data(forKey: ReplyWorkspace.storageKey))
+        card.state = "sent"; card.revision += 1
+        workspace.reconcile(cards: [card, other])
+        XCTAssertEqual(workspace.record(for: card), ReplyRecord(title: "已提交内容", text: "上一版已提交的字"))
+        XCTAssertEqual(workspace.editDrafts, [other.id: "别人的草稿"])
+        workspace.useDemo(true)
+        XCTAssertTrue(workspace.editDrafts.isEmpty)
     }
 
     @MainActor

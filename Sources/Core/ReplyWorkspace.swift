@@ -1,6 +1,11 @@
 import Foundation
 import Combine
 
+struct ReplyRecord: Equatable {
+    let title: String
+    let text: String
+}
+
 /// Main window and floating panel share one composer. Only synthetic demo drafts
 /// survive a restart; drafts from a live connection remain in that session.
 @MainActor
@@ -56,18 +61,34 @@ final class ReplyWorkspace: ObservableObject {
         if enabled { restoreDemoDrafts() }
     }
 
-    /// A terminal card must never reopen with an old editable draft. A live
-    /// account switch calls useDemo before a new set of cards is displayed.
+    /// Only the original held card can stay editable. A failed or cancelled
+    /// submission can keep the draft for readback until its record disappears.
     func reconcile(cards: [CicadaCard], feedback: [CicadaFeedback] = []) {
         let editing = Set(cards.filter { $0.state == "editing" }.map(\.id))
+        let retaining = Set(cards.filter { ["editing", "submitting", "cancelled", "error"].contains($0.state) }.map(\.id))
         candidateRestoreHistory = candidateRestoreHistory.filter { editing.contains($0.key) }
-        let retained = editDrafts.filter { editing.contains($0.key) }
+        let retained = editDrafts.filter { retaining.contains($0.key) }
         if retained != editDrafts { editDrafts = retained }
         if let id = editingID, !editing.contains(id) {
             editingID = nil; editText = ""
         }
         if let id = feedbackID, !cards.contains(where: { $0.id == id }), !feedback.contains(where: { $0.id == id }) {
             clearFeedback()
+        }
+    }
+
+    func record(for card: CicadaCard) -> ReplyRecord? {
+        let submitted = card.chosenMessages.joined(separator: "\n")
+        switch card.state {
+        case "sent":
+            return submitted.isEmpty ? nil : ReplyRecord(title: "已提交内容", text: submitted)
+        case "cancelled", "error":
+            if let draft = editDrafts[card.id], !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return ReplyRecord(title: "保留的改稿", text: draft)
+            }
+            return submitted.isEmpty ? nil : ReplyRecord(title: "原提交内容", text: submitted)
+        default:
+            return nil
         }
     }
 

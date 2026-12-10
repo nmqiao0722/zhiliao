@@ -19,7 +19,7 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        app = AppModel(tokenStore: KeychainTokenStore(service: "com.zhiliao.preview.v05.control"))
+        app = AppModel(tokenStore: KeychainTokenStore(service: "com.zhiliao.preview.v06.control"))
         let reply = DesktopReplyView(app: app, model: app.cicada, workspace: replyUI, pet: presence,
                                     dismiss: { [weak self] in self?.windows.hideReply() },
                                     requestEditingFocus: { [weak self] in self?.windows.focusReplyForEditing() },

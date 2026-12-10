@@ -29,6 +29,14 @@ struct CicadaCard: Codable, Equatable, Identifiable, Sendable {
         default: return "需要核对"
         }
     }
+    func displayStatus(running: Bool, isDemo: Bool) -> String {
+        switch state {
+        case "sent" where isDemo: return "模拟已提交"
+        case "paused" where running: return isDemo ? "等该联系人前一条" : "等待处理"
+        case "error": return "发送待核对"
+        default: return statusLabel
+        }
+    }
     enum CodingKeys: String, CodingKey {
         case id, peer, incoming, candidates, state, revision, deadline, error
         case contactName = "contact_name", selectedID = "selected_id", chosenMessages = "chosen_messages"
@@ -225,6 +233,12 @@ final class CicadaModel: ObservableObject {
     func secondsRemaining(for card: CicadaCard) -> Int {
         guard card.state == "ready", let deadline = card.deadline else { return 0 }
         return max(0, Int(ceil(deadline - (now() + (isDemo ? 0 : serverOffset)))))
+    }
+
+    func countdownLabel(for card: CicadaCard) -> String {
+        guard running else { return "已暂停" }
+        let seconds = secondsRemaining(for: card)
+        return seconds > 0 ? "\(seconds) 秒后自动提交" : "正在确认进度"
     }
 
     /// A main-actor commit occurs before callbacks. Choose/timeout cannot duplicate.

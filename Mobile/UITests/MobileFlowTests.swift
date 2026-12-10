@@ -103,6 +103,32 @@ final class MobileFlowTests: XCTestCase {
         XCTAssertFalse(app.textFields["connection-url"].exists)
     }
 
+    func testCandidateTextAndSimulatedSendAreSeparateActions() {
+        advanceGuideToLastStep()
+        app.buttons["guide-demo"].touchObservedCentre()
+        let defaultText = app.staticTexts["它还挺会挑地方"]
+        XCTAssertTrue(defaultText.waitForExistence(timeout: 5))
+        defaultText.touch()
+        XCTAssertTrue(defaultText.exists, "Tapping the candidate text must keep it pending")
+        XCTAssertFalse(app.staticTexts["模拟已提交"].exists)
+
+        let send = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@",
+                                                     "模拟发送：默认候选，它还挺会挑地方")).firstMatch
+        XCTAssertTrue(send.isHittable)
+        send.touch()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: defaultText)
+        waitForExpectations(timeout: 5)
+
+        let history = app.buttons["历史"]
+        XCTAssertTrue(history.isHittable)
+        history.touch()
+        XCTAssertTrue(app.staticTexts["模拟已提交"].waitForExistence(timeout: 5))
+        let copy = button(prefix: "review-copy-")
+        XCTAssertTrue(copy.isHittable)
+        copy.touch()
+        XCTAssertTrue(copy.label.contains("已复制"))
+    }
+
     func testNativeNavigationHoldEditAndBackgroundPause() throws {
         skipGuide()
         go("home", "智了")

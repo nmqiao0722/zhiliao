@@ -1,8 +1,10 @@
 import SwiftUI
+import UIKit
 
 struct MobileReviewView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var cicada: CicadaModel
+    @EnvironmentObject private var workspace: ReplyWorkspace
     var peer: String? = nil
     @State private var scope = ReplyQueueScope.pending
     @State private var search = ""
@@ -13,7 +15,8 @@ struct MobileReviewView: View {
         return model.contact(currentPeer)?.name ?? cicada.cards.first { $0.peer == currentPeer }?.contactName ?? "联系人"
     }
     private var rows: [CicadaCard] {
-        ReplyQueue.rows(cards: cicada.cards, scope: scope, search: search, peer: currentPeer)
+        ReplyQueue.rows(cards: cicada.cards, scope: scope, search: search, peer: currentPeer,
+                        editDrafts: workspace.editDrafts)
     }
     var body: some View {
         ScrollView {
@@ -83,10 +86,10 @@ struct MobileReviewView: View {
 }
 
 struct MobileReviewCard: View {
-    @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var cicada: CicadaModel
     @EnvironmentObject private var workspace: ReplyWorkspace
     @EnvironmentObject private var draftRevisions: MobileDraftRevisions
+    @State private var copiedRecordText: String? = nil
     let card: CicadaCard
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -100,10 +103,11 @@ struct MobileReviewCard: View {
                 Group {
                     if card.state == "ready" && cicada.running && !ProcessInfo.processInfo.arguments.contains("--ui-testing") {
                         TimelineView(.periodic(from: .now, by: 0.2)) { _ in
-                            Text("\(cicada.secondsRemaining(for: card)) 秒")
+                            Text(cicada.countdownLabel(for: card))
                         }
                     } else {
-                        Text(card.state == "ready" ? "\(cicada.secondsRemaining(for: card)) 秒" : card.statusLabel)
+                        Text(card.state == "ready" ? cicada.countdownLabel(for: card)
+                             : card.displayStatus(running: cicada.running, isDemo: cicada.isDemo))
                     }
                 }.font(.caption.weight(.medium)).foregroundStyle(MobileTheme.gold)
                     .multilineTextAlignment(.trailing)
@@ -112,37 +116,30 @@ struct MobileReviewCard: View {
                 HStack {
                     Button(card.state == "editing" ? "继续编辑" : "接手编辑") { beginEditing() }
                         .buttonStyle(.borderedProminent).foregroundStyle(.black)
-                        .disabled(!cicada.running || cicada.isBusy(for: card.id) || card.state == "paused")
+                        .disabled(cicada.isBusy(for: card.id) ||
+                                  (card.state != "editing" && (!cicada.running || !card.isActionable)))
                         .accessibilityIdentifier("review-hold-" + card.id)
                     Spacer()
                     Button("取消本条", role: .destructive) { Task { await cicada.cancel(cardID: card.id) } }
                         .disabled(cicada.isBusy(for: card.id)).accessibilityIdentifier("review-cancel-" + card.id)
                 }
-                ForEach(Array(card.candidates.enumerated()), id: \.element.id) { index, candidate in
-                    Button { Task { await cicada.choose(cardID: card.id, candidateID: candidate.id) } } label: {
-                        HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: card.selectedID == candidate.id ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(MobileTheme.gold)
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(index == 0 ? "默认候选" : "换一种说法").font(.caption2).foregroundStyle(MobileTheme.muted)
-                                ForEach(Array(candidate.messages.enumerated()), id: \.offset) { _, message in
-                                    Text(message).font(.subheadline).foregroundStyle(.primary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                            Spacer(minLength: 0)
-                        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(MobileTheme.gold.opacity(card.selectedID == candidate.id ? 0.10 : 0.035), in: RoundedRectangle(cornerRadius: 14))
-                    }.buttonStyle(.plain)
-                        .disabled(!cicada.running || !card.isActionable || cicada.isBusy(for: card.id))
-                        .accessibilityIdentifier("review-candidate-" + candidate.id)
-                }
+                ForEach(card.candidates) { candidate in candidateRow(candidate) }
             } else {
-                ForEach(Array(card.chosenMessages.enumerated()), id: \.offset) { _, message in
-                    Text(message).font(.subheadline).padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(MobileTheme.gold.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                if let record = workspace.record(for: card) {
+                    recordView(title: record.title, text: record.text)
+                } else if card.state == "submitting" {
+                    ForEach(Array(card.chosenMessages.enumerated()), id: \.offset) { _, message in
+                        Text(message).font(.subheadline).padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(MobileTheme.gold.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                    }
                 }
-                if !card.error.isEmpty { Text(card.error).font(.caption).foregroundStyle(.orange) }
+                if !card.error.isEmpty {
+                    Text(card.error).font(.caption).foregroundStyle(.orange)
+                }
+                if card.state == "error", !cicada.isDemo {
+                    Text("请先到微信核对发送结果，再决定是否手动发送。")
+                        .font(.caption).foregroundStyle(MobileTheme.muted)
+                }
                 if ["sent", "error", "cancelled"].contains(card.state) {
                     Button { openFeedback() } label: { Label("这次，像不像我？", systemImage: "leaf") }
                         .font(.subheadline).accessibilityIdentifier("review-feedback-" + card.id)
@@ -151,6 +148,58 @@ struct MobileReviewCard: View {
         }.mobileSurface().accessibilityElement(children: .contain)
             .accessibilityIdentifier("review-card-" + card.id)
     }
+
+    private func candidateRow(_ candidate: CicadaCandidate) -> some View {
+        let isDefault = card.selectedID == candidate.id
+        let title = isDefault ? "默认候选" : "换一种说法"
+        let sendTitle = cicada.isDemo ? "模拟发送" : "发送这版"
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title).font(.caption).foregroundStyle(MobileTheme.muted)
+                Spacer()
+                Button {
+                    Task { await cicada.choose(cardID: card.id, candidateID: candidate.id) }
+                } label: {
+                    Text(sendTitle).frame(minWidth: 44, minHeight: 44)
+                }.buttonStyle(.plain).foregroundStyle(MobileTheme.gold)
+                    .disabled(!cicada.running || !card.isActionable || cicada.isBusy(for: card.id))
+                    .accessibilityLabel("\(sendTitle)：\(title)，\(candidate.messages.joined(separator: "，"))")
+                    .accessibilityIdentifier("review-candidate-" + candidate.id)
+            }
+            ForEach(Array(candidate.messages.enumerated()), id: \.offset) { _, message in
+                Text(message).font(.subheadline).foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }
+        }.padding(.horizontal, 14).padding(.bottom, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(MobileTheme.gold.opacity(isDefault ? 0.10 : 0.035), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func recordView(title: String, text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title).font(.caption).foregroundStyle(MobileTheme.muted)
+                Spacer()
+                Button {
+                    guard let current = cicada.cards.first(where: {
+                        $0.id == card.id && $0.peer == card.peer && $0.revision == card.revision
+                    }), let record = workspace.record(for: current),
+                        record.title == title, record.text == text else { return }
+                    UIPasteboard.general.string = record.text
+                    copiedRecordText = record.text
+                } label: {
+                    Label(copiedRecordText == text ? "已复制" : "复制",
+                          systemImage: copiedRecordText == text ? "checkmark" : "doc.on.doc")
+                        .font(.subheadline).frame(minHeight: 44)
+                }.buttonStyle(.plain).foregroundStyle(MobileTheme.gold)
+                    .accessibilityIdentifier("review-copy-" + card.id)
+            }
+            Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        }.padding(.horizontal, 14).padding(.bottom, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(MobileTheme.gold.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+    }
+
     private func beginEditing() {
         let request = workspace.beginEditingRequest()
         Task { @MainActor in
@@ -231,7 +280,7 @@ struct MobileReplyEditor: View {
                             .buttonStyle(.borderedProminent).foregroundStyle(.black)
                             .disabled(cannotSubmit(card))
                             .accessibilityIdentifier("reply-submit")
-                        if !cicada.running { Text("演示已暂停。关闭后先恢复运行，再确认回复。").font(.caption).foregroundStyle(MobileTheme.muted) }
+                        if !cicada.running { Text("回复已暂停。恢复运行后可以确认回复。").font(.caption).foregroundStyle(MobileTheme.muted) }
                     }.padding(22).mobilePage()
                 }.scrollDismissesKeyboard(.interactively)
                     .navigationTitle("接手回复").navigationBarTitleDisplayMode(.inline)
@@ -269,7 +318,6 @@ struct MobileReplyEditor: View {
                   draftRevisions.revisions[submittedID] == submittedRevision,
                   cicada.cards.first(where: { $0.id == submittedID })?.revision == submittedRevision else { return }
             if await cicada.submitEdit(cardID: submittedID, messages: submittedMessages) {
-                workspace.editDrafts.removeValue(forKey: submittedID)
                 draftRevisions.remove(cardID: submittedID)
                 if workspace.editingID == submittedID { workspace.editingID = nil }
             }

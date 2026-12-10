@@ -28,6 +28,12 @@
 
 Zhiliao is a native macOS reply workspace with a floating cicada companion. The public demo uses synthetic conversations and does not access WeChat or send messages. Real WeChat integration remains experimental and requires a running Mac, local configuration, and explicit permissions.
 
+## v0.6 · 先看清再发，改稿可以找回
+
+- 快到时的候选排在「待处理」前面，已接手的草稿可以在暂停时继续编辑。
+- 候选正文可选取，用旁边的发送按钮主动采用。普通来信仍可在倒计时结束后自动提交。
+- 在「历史」找回取消或发送待核对的改稿。可以搜索和复制保留的文字。
+
 ## v0.5 · 回复整理与联系人专属表达
 
 - 待回复可切换「待处理」「历史」「失败」，支持按联系人、来信和实际回复搜索。

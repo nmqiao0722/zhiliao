@@ -19,7 +19,7 @@ struct MobileRootView: View {
     @EnvironmentObject private var guide: FirstRunGuide
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    @SceneStorage("mobile.v05.section") private var selectedRaw = MobileSection.home.rawValue
+    @SceneStorage("mobile.v06.section") private var selectedRaw = MobileSection.home.rawValue
     private var selection: Binding<MobileSection> {
         Binding(get: { MobileSection(rawValue: selectedRaw) ?? .home }, set: {
             recordMobileUITestEvent("navigation=\($0.rawValue)")

@@ -6,7 +6,7 @@ struct MobileSettingsView: View {
     @EnvironmentObject private var promptDraft: MobilePromptDraft
     @EnvironmentObject private var guide: FirstRunGuide
     @State private var confirmReset = false
-    @AppStorage("mobile.v05.quiet-motion") private var quietMotion = false
+    @AppStorage("mobile.v06.quiet-motion") private var quietMotion = false
     var body: some View {
         List {
             Section("回复") {
@@ -45,7 +45,7 @@ struct MobileSettingsView: View {
                 }
             }
             Section {
-                Text("智了 · v0.5").font(.caption).foregroundStyle(MobileTheme.muted)
+                Text("智了 · v0.6").font(.caption).foregroundStyle(MobileTheme.muted)
             }
         }.scrollContentBackground(.hidden).background(MobileTheme.background).navigationTitle("设置")
     }
@@ -83,7 +83,7 @@ struct MobileUsageHelpView: View {
                         "还有待处理的卡片时，点「继续演示」先回到待回复。",
                         "2. 自动进入「待回复」。普通演示约 3 秒后提交默认候选；新手练习卡仍等你手动处理。",
                         "3. 运行时可点「再来两条模拟消息」。想停下来，点「暂停回复」。",
-                        "点「接手编辑」会暂停本条倒计时。直接点某个候选，会采用该候选，不会打开编辑页。"
+                        "点「接手编辑」会暂停本条倒计时。想立即采用某个候选，点它旁边的发送按钮。"
                     ])
                 }
                 DisclosureGroup("连接真实服务") {

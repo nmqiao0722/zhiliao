@@ -168,7 +168,7 @@ struct MainWorkspaceView: View {
                         .font(.system(size: 12)).padding(.vertical, 5).contentShape(Rectangle())
                 }.accessibilityIdentifier("guide-reopen")
                 Spacer()
-                Text("v0.5").font(.system(size: 10, design: .monospaced))
+                Text("v0.6").font(.system(size: 10, design: .monospaced))
             }.foregroundStyle(PetTheme.muted).padding(.horizontal, 24).padding(.bottom, 20)
         }.frame(width: 176).background(Color.black.opacity(0.23))
     }
@@ -287,7 +287,7 @@ struct MainWorkspaceView: View {
                                         Text(card.incoming).font(.system(size: 11)).foregroundStyle(PetTheme.muted).lineLimit(1)
                                     }
                                     Spacer(minLength: 10)
-                                    Text(app.isDemo && card.state == "sent" ? "已模拟发出" : card.statusLabel)
+                                    Text(card.displayStatus(running: app.cicada.running, isDemo: app.cicada.isDemo))
                                         .font(.system(size: 10)).foregroundStyle(PetTheme.gold)
                                 }.padding(.vertical, 4).contentShape(Rectangle())
                             }
