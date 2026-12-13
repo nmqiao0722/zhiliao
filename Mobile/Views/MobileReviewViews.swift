@@ -158,7 +158,7 @@ struct MobileReviewCard: View {
                 Text(title).font(.caption).foregroundStyle(MobileTheme.muted)
                 Spacer()
                 Button {
-                    Task { await cicada.choose(cardID: card.id, candidateID: candidate.id) }
+                    Task { await cicada.choose(cardID: card.id, candidateID: candidate.id, expectedRevision: card.revision) }
                 } label: {
                     Text(sendTitle).frame(minWidth: 44, minHeight: 44)
                 }.buttonStyle(.plain).foregroundStyle(MobileTheme.gold)

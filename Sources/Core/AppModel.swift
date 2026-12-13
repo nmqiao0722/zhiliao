@@ -31,6 +31,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var localCode: String?
     @Published private(set) var localProgress: [ServiceProgress] = []
     @Published private(set) var filehelperVerifiedAt: Date?
+    @Published private(set) var localReceiptCheck: LocalReceiptCheck = .idle
     @Published private(set) var localReadiness = LocalRuntimeReadiness(checks: [])
     @Published private var cloudReplyCount = 0
 
@@ -40,7 +41,7 @@ final class AppModel: ObservableObject {
     var demoVisible: Bool { isDemo && !localConnectionAttempted }
     var sourceLabel: String { localConnected ? "真实微信 · 本机收发" : (localConnectionAttempted ? "本机微信未连接" : (isDemo ? "本机演示" : "云端控制")) }
     var actionTitle: String {
-        if starting { return "停止启动校验" }
+        if starting { return localReceiptCheck == .checking ? "停止收发检测" : "停止启动校验" }
         if running { return "暂停回复" }
         if isDemo && localConnectionAttempted { return "连接本机微信" }
         return isDemo ? "开始演示" : "启动自动回复"
@@ -65,6 +66,7 @@ final class AppModel: ObservableObject {
     private var replyTasks: [String: Task<Void, Never>] = [:]
     private var demoQueues: [String: [[String]]] = [:]
     private var localStatusTask: Task<Void, Never>?
+    private var localStatusGeneration = UUID()
 
     init(defaults: UserDefaults = .standard,
          tokenStore: any CloudTokenStoring = KeychainTokenStore(),
@@ -306,6 +308,10 @@ final class AppModel: ObservableObject {
 
     func toggleRunning() {
         guard !isBusy else { return }
+        if localReceiptCheck == .checking && !running {
+            notice = "收发检测正在核对进度，请等结果返回后再启动自动回复。"
+            return
+        }
         if isDemo && localConnectionAttempted {
             Task { await connectLocal() }
             return
@@ -326,6 +332,10 @@ final class AppModel: ObservableObject {
         }
         let desired = !running
         let operationEpoch = epoch
+        if localConnected {
+            localStatusGeneration = UUID()
+            if desired { localReceiptCheck = .idle }
+        }
         isBusy = true
         Task { [weak self] in
             do {
@@ -490,6 +500,7 @@ final class AppModel: ObservableObject {
         localStatusTask?.cancel(); localStatusTask = nil
         localConnectionAttempted = false
         localCode = nil; localProgress = []; filehelperVerifiedAt = nil
+        localReceiptCheck = .idle
         localConnected = false; starting = false; running = false; isBusy = false
         connectionLabel = "离线演示"; serverURL = ""
         restoreDemo()
@@ -505,16 +516,19 @@ final class AppModel: ObservableObject {
                 do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
                 guard let self, self.epoch == operationEpoch, self.localConnected else { return }
                 if self.isBusy { continue }
+                let statusGeneration = self.localStatusGeneration
                 do {
                     let result = try await client.status()
                     guard self.epoch == operationEpoch else { return }
+                    guard self.localStatusGeneration == statusGeneration, !self.isBusy else { continue }
                     let previousCode = self.localCode
                     self.applyStatus(result)
                     if let code = result.code, !code.isEmpty, code != previousCode {
-                        self.notice = result.message.map { String($0.prefix(240)) } ?? Self.localMessage(code)
+                        self.notice = self.localStatusMessage(result)
                     }
                 } catch {
                     guard self.epoch == operationEpoch else { return }
+                    guard self.localStatusGeneration == statusGeneration, !self.isBusy else { continue }
                     self.connectionLabel = "本机微信状态待核对"
                     self.notice = Self.friendly(error)
                 }
@@ -523,14 +537,34 @@ final class AppModel: ObservableObject {
     }
 
     func testLocalConnection() async {
-        guard let client = cloudClient as? any LocalRuntimeServing, !isBusy, !running, !starting else { return }
+        guard localConnected, let client = cloudClient as? any LocalRuntimeServing,
+              !isBusy, !running, !starting, localReceiptCheck != .checking else { return }
+        let operationEpoch = epoch
+        localStatusGeneration = UUID()
+        localReceiptCheck = .checking
+        filehelperVerifiedAt = nil
+        notice = "正在检测收发，只向文件传输助手发送校验码。"
         isBusy = true
-        defer { isBusy = false }
+        defer { if epoch == operationEpoch { isBusy = false } }
         do {
             _ = try await client.selftest()
-            applyStatus(try await client.status())
-            notice = "正在检测真实收发，只向文件传输助手发送校验码。"
-        } catch { notice = Self.friendly(error) }
+        } catch {
+            guard epoch == operationEpoch else { return }
+            let message = Self.friendly(error)
+            localReceiptCheck = .unconfirmed(message)
+            notice = message
+            return
+        }
+        guard epoch == operationEpoch else { return }
+        do {
+            let status = try await client.status()
+            guard epoch == operationEpoch else { return }
+            applyStatus(status)
+            if status.state == "stopped" { notice = localStatusMessage(status) }
+        } catch {
+            guard epoch == operationEpoch else { return }
+            notice = "检测请求已提交，暂未读到进度。正在刷新回执。"
+        }
     }
 
     func clearLocalQueue() async {
@@ -569,6 +603,7 @@ final class AppModel: ObservableObject {
         localCode = nil
         localProgress = []
         filehelperVerifiedAt = nil
+        localReceiptCheck = .idle
         cloudBound = false
         cloudModelConfigured = false
         cloudReplyCount = 0
@@ -607,7 +642,9 @@ final class AppModel: ObservableObject {
             if let remoteContacts { applyContacts(remoteContacts) } else { contacts = []; contactsRevision = "" }
             prompt = remotePrompt.prompt
             promptRevision = remotePrompt.revision
-            notice = status.code.flatMap { $0.isEmpty ? nil : (localConnected ? Self.localMessage($0) : CloudFailure.server($0).errorDescription) } ?? (localConnected ? "微信好友目录与运行状态已更新。" : "云端状态已更新；消息明细请在微信查看。")
+            notice = localConnected ? localStatusMessage(status) :
+                status.code.flatMap { $0.isEmpty ? nil : CloudFailure.server($0).errorDescription }
+                ?? "云端状态已更新；消息明细请在微信查看。"
         } catch {
             guard epoch == operationEpoch else { return }
             connectionLabel = localConnected ? "本机微信状态待核对" : "云端状态待核对"
@@ -627,7 +664,13 @@ final class AppModel: ObservableObject {
             if let receipt = status.filehelperReceipt, receipt.verified, receipt.at.isFinite, receipt.at > 0 {
                 filehelperVerifiedAt = Date(timeIntervalSince1970: receipt.at)
             } else { filehelperVerifiedAt = nil }
-            connectionLabel = !status.bound ? "微信账号待核对" : (starting ? "正在校验微信收发" : (status.state == "stopping" ? "正在停止自动回复" : "本机微信已连接"))
+            if status.state == "stopped", localReceiptCheck == .checking {
+                localReceiptCheck = filehelperVerifiedAt.map(LocalReceiptCheck.verified)
+                    ?? .unconfirmed(localStatusMessage(status))
+            }
+            connectionLabel = !status.bound ? "微信账号待核对" :
+                (starting ? (localReceiptCheck == .checking ? "正在检测文件传输助手回执" : "正在校验微信收发") :
+                 (status.state == "stopping" ? "正在停止当前操作" : "本机微信已连接"))
         } else {
             connectionLabel = !status.bound ? "云端待绑定账号" : (status.state == "stopping" ? "云端正在停止" : "云端控制已连接")
         }
@@ -714,9 +757,33 @@ final class AppModel: ObservableObject {
         (error as? CloudFailure)?.errorDescription ?? (error as? LocalizedError)?.errorDescription ?? "暂时未完成这次操作，请稍后重试。"
     }
 
+    private func localStatusMessage(_ status: CloudStatus) -> String {
+        if filehelperVerifiedAt != nil {
+            if ["startup_verified", "native_startup_verified", "filehelper_receipt_verified"].contains(status.code ?? "") {
+                return "文件传输助手的校验码已发出并读回。"
+            }
+            if case .verified = localReceiptCheck, status.state == "stopped" {
+                return "文件传输助手的校验码已发出并读回。"
+            }
+        }
+        let verificationCode = ["startup_verified", "native_startup_verified", "filehelper_receipt_verified"].contains(status.code ?? "")
+        if verificationCode {
+            return "检测已结束，尚未核对到同一账号的文件传输助手回执。"
+        }
+        if status.state == "stopped", filehelperVerifiedAt == nil,
+           status.code == nil || ["", "stopped", "starting"].contains(status.code ?? "") {
+            switch localReceiptCheck {
+            case .checking: return "检测已结束，尚未核对到同一账号的文件传输助手回执。"
+            case .unconfirmed(let message): return message
+            default: return "本机微信当前已暂停。"
+            }
+        }
+        return status.message.map { String($0.prefix(240)) } ?? Self.localMessage(status.code)
+    }
+
     private static func localMessage(_ code: String?) -> String {
         switch code {
-        case "startup_verified", "native_startup_verified": return "真实收发检测通过：校验码已发送到文件传输助手，并从同一账号读回。"
+        case "startup_verified", "native_startup_verified", "filehelper_receipt_verified": return "启动检查已结束，请核对文件传输助手回执。"
         case "running": return "微信自动回复已启动，只处理勾选的个人私聊新消息。"
         case "native_read_ready", "ready": return "本机微信读取已就绪，启动时会核对真实发送回执。"
         case "startup_accessibility_denied": return "智了尚未获得控制微信的辅助功能权限。请在系统设置中允许后重试。诊断编号：startup_accessibility_denied"

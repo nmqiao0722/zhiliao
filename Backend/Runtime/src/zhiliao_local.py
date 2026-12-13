@@ -26,6 +26,7 @@ SAFE_MESSAGES={
     'stopping':'正在结束本机自动回复。',
     'stopped':'本机自动回复已停止。',
     'startup_verified':'文件助手校验通过，未开启联系人自动回复。',
+    'filehelper_receipt_unconfirmed':'检测已结束，尚未核对到同一账号的文件传输助手回执。',
     'existing_bot_running':'原版自动回复仍在运行，请先在原版暂停后重试。',
     'startup_accessibility_denied':'请为本版智了开启辅助功能后再检测。',
     'native_profile_missing':'找不到已有微信账号配置，请先核对原版账号。',
@@ -89,7 +90,8 @@ class LocalService:
                 except ValueError: return
                 name=event.get('event')
                 if name=='running': self.state='running'; self._note('running')
-                elif name=='native_startup_verified': self._note('startup_verified')
+                elif name=='native_startup_verified':
+                    self._note('startup_verified' if self.filehelper_receipt else 'filehelper_receipt_unconfirmed')
                 elif name=='filehelper_receipt_verified' and event.get('verified') is True:
                     self.filehelper_receipt={'verified':True,'at':time.time()}
                     self._note('filehelper_receipt_verified','文件助手校验码已发出，并从当前账号的微信记录核对成功。')
@@ -127,8 +129,9 @@ class LocalService:
                 if self.child is child:
                     requested=self.state=='stopping' or self._closing
                     self.child=None; self.state='stopped'
-                    if selftest and child.returncode==0: self._note('startup_verified')
-                    elif requested: self._note('stopped')
+                    if requested: self._note('stopped')
+                    elif selftest and child.returncode==0:
+                        self._note('startup_verified' if self.filehelper_receipt else 'filehelper_receipt_unconfirmed')
                     elif child.returncode!=0 and self.code in {None,'starting','checking_permissions','checking_account',
                             'checking_filehelper','checking_contacts','contacts_loaded','preparing_sender'}:
                         self._note('local_start_failed','启动未完成，请查看本机权限和账号后重试。')

@@ -81,5 +81,23 @@ class StartupReadRecoveryTests(unittest.TestCase):
         service._worker_line('DESKTOP_EVENT {"event":"native_startup_verified"}')
         self.assertEqual(service.code,'startup_verified')
 
+    def test_successful_process_exit_without_receipt_is_unconfirmed(self):
+        import threading
+        from zhiliao_local import LocalService
+        service=object.__new__(LocalService)
+        service.lock=threading.RLock()
+        service.state='starting'
+        service.progress=[]
+        service.filehelper_receipt=None
+        service._closing=False
+        service.store=SimpleNamespace(reset_uncommitted=lambda:None)
+        line=b'DESKTOP_EVENT {"event":"native_startup_verified"}\n'
+        child=SimpleNamespace(stdout=[line],wait=lambda:0,returncode=0)
+        service.child=child
+        service._watch(child,True)
+        self.assertEqual(service.state,'stopped')
+        self.assertIsNone(service.filehelper_receipt)
+        self.assertEqual(service.code,'filehelper_receipt_unconfirmed')
+
 
 if __name__=='__main__': unittest.main()

@@ -116,6 +116,23 @@ final class CicadaModelTests: XCTestCase {
         XCTAssertEqual(sent.count, 1)
     }
 
+    @MainActor func testRenderedCandidateRevisionMustMatchBeforeExplicitSend() async throws {
+        let (model, _, _) = fixture()
+        model.simulate()
+        let original = try XCTUnwrap(model.cards.first)
+        let held = await model.beginEditing(cardID: original.id)
+        XCTAssertTrue(held)
+        var sent = 0
+        model.onDemoSend = { _, _ in sent += 1 }
+        await model.choose(cardID: original.id, candidateID: "c2", expectedRevision: original.revision)
+        XCTAssertEqual(sent, 0)
+        XCTAssertEqual(model.cards.first?.state, "editing")
+        XCTAssertTrue(model.notice?.contains("已更新") == true)
+        let current = try XCTUnwrap(model.cards.first)
+        await model.choose(cardID: current.id, candidateID: "c2", expectedRevision: current.revision)
+        XCTAssertEqual(sent, 1)
+    }
+
     @MainActor func testExactDeadlineRejectsHoldAndKeepsDefault() async throws {
         let (model, clock, _) = fixture()
         var sent = 0; model.onDemoSend = { _, _ in sent += 1 }

@@ -19,7 +19,8 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        app = AppModel(tokenStore: KeychainTokenStore(service: "com.zhiliao.preview.v06.control"))
+        let identifier = Bundle.main.bundleIdentifier ?? "com.zhiliao.preview.v07"
+        app = AppModel(tokenStore: KeychainTokenStore(service: identifier + ".control"))
         let reply = DesktopReplyView(app: app, model: app.cicada, workspace: replyUI, pet: presence,
                                     dismiss: { [weak self] in self?.windows.hideReply() },
                                     requestEditingFocus: { [weak self] in self?.windows.focusReplyForEditing() },
@@ -37,7 +38,7 @@ final class DesktopPetDelegate: NSObject, NSApplicationDelegate {
                                           focusEditing: { [weak self] in self?.showMain() })
         mainWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1060, height: 740),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        mainWindow.title = "智了 · 春秋蝉一体版"
+        mainWindow.title = identifier == "com.zhiliao.mactest.v07" ? "智了 · 本机测试版" : "智了 · 春秋蝉一体版"
         mainWindow.isReleasedWhenClosed = false
         mainWindow.contentMinSize = NSSize(width: 850, height: 580)
         let mainContent = NSHostingView(rootView: workspace)

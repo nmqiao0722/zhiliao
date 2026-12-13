@@ -1,4 +1,4 @@
-# 智了 v0.6 原生移动端
+# 智了 v0.7 原生移动端
 
 `Mobile/ZhiliaoMobile.xcodeproj` 是 iOS 17+ 的原生 SwiftUI 应用，支持 iPhone 与 iPad。它与 Mac 共用仓库里的 `Sources/Core`，Xcode 使用相对路径直接引用，不维护第二份 AppModel、CicadaModel 或候选状态。
 
@@ -55,9 +55,9 @@
 
 ## 隔离与资源
 
-移动预览包标识为 `com.zhiliao.mobile.preview.v06`，控制令牌服务为 `com.zhiliao.mobile.preview.v06.control`。旧版应用、其数据与凭据保持独立。手机不包含 Mac Runtime、Python、个人提示词、聊天数据库或原始账号资料。
+移动预览包标识为 `com.zhiliao.mobile.preview.v07`，控制令牌服务为 `com.zhiliao.mobile.preview.v07.control`。旧版应用、其数据与凭据保持独立。手机不包含 Mac Runtime、Python、个人提示词、聊天数据库或原始账号资料。
 
-Mac 的 `LocalWeChatClient` 只在 macOS 编译。共享 AppModel 通过可选 `LocalRuntimeServing` 接口访问维护能力；iOS 工厂明确返回不可用。Mac v0.6 预览也使用独立的应用标识和令牌服务。
+Mac 的 `LocalWeChatClient` 只在 macOS 编译。共享 AppModel 通过可选 `LocalRuntimeServing` 接口访问维护能力；iOS 工厂明确返回不可用。Mac v0.7 预览也使用独立的应用标识和令牌服务。
 
 `Mobile/Resources/Assets.xcassets` 使用本仓库现有智了图片，保留根目录 MIT 许可证与第三方说明。公开移动资源不包含 `system-v31.md`。
 
@@ -71,7 +71,7 @@ tools/mobile-test.sh phone
 tools/mobile-test.sh pad
 ```
 
-测试脚本每轮新建一个带随机后缀的临时“智了 v0.6”模拟器，结束后只关闭并删除本轮创建的设备，保留测试报告；不使用真机、旧版模拟器或交互预览的数据。它也会打开 Simulator 宿主界面。v0.3 验证期间，本机 iPadOS 26.5 的旧测试设备曾出现合成触摸不触发操作、激活点无效；新建隔离设备后完整流程通过，尚不能据此认定系统故障。两个设备依次运行；构建和测试使用单任务设置，减少内存占用。报告与截图附件位于 `build/TestResults/`，可用 Xcode 打开 `.xcresult` 查看。
+测试脚本每轮新建一个带随机后缀的临时“智了 v0.7”模拟器，结束后只关闭并删除本轮创建的设备，保留测试报告；不使用真机、旧版模拟器或交互预览的数据。它也会打开 Simulator 宿主界面。v0.3 验证期间，本机 iPadOS 26.5 的旧测试设备曾出现合成触摸不触发操作、激活点无效；新建隔离设备后完整流程通过，尚不能据此认定系统故障。两个设备依次运行；构建和测试使用单任务设置，减少内存占用。报告与截图附件位于 `build/TestResults/`，可用 Xcode 打开 `.xcresult` 查看。
 
 ```sh
 tools/mobile-run.sh phone
@@ -86,6 +86,6 @@ tools/mobile-run.sh pad
 swift test --scratch-path build/CoreVerification
 ```
 
-界面测试通过 `--ui-testing` 固定虚构候选时钟，避免模拟器和 XCTest 等待空闲时消耗用户的三秒窗口；真实三秒截止、默认提交与接手互斥由共享 Core 的独立时钟测试验证。普通启动使用真实时钟。
+界面测试通过 `--ui-testing` 固定虚构候选时钟，避免模拟器和 XCTest 等待空闲时消耗用户的三秒窗口；真实三秒截止、默认提交与接手互斥由共享 Core 的独立时钟测试验证。普通启动使用真实时钟。候选发送测试使用独立的 Debug 离线练习入口，直接进入待回复页；指引测试走正常的首次打开流程。
 
 原生测试引用同一份 AppModel、CicadaModel、协议与草稿测试，并额外覆盖移动生命周期、提示词草稿、手机与 iPad 原生导航、接手编辑与退后台暂停。远程接口通过现有模型的离线替身验证，不声称已验证真实账号、持续后台收发或托管服务。

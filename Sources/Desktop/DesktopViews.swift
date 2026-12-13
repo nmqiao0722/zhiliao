@@ -381,7 +381,7 @@ struct DesktopReplyView: View {
                 Text(isDefault ? "默认回复" : "备选回复").font(.caption2).foregroundStyle(PetTheme.muted)
                 Spacer()
                 Button(sendTitle) {
-                    Task { await model.choose(cardID: card.id, candidateID: candidate.id) }
+                    Task { await model.choose(cardID: card.id, candidateID: candidate.id, expectedRevision: card.revision) }
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -528,21 +528,17 @@ struct DesktopReplyView: View {
             Divider()
             Text("本机微信").font(.subheadline.weight(.medium))
             Text(app.connectionLabel).font(.caption).foregroundStyle(PetTheme.gold)
-            if let verifiedAt = app.filehelperVerifiedAt {
-                HStack(spacing: 6) {
-                    Image(systemName: "checkmark.seal.fill")
-                    Text("文件助手已实发并核对同账号回执")
-                    Text(verifiedAt, style: .time).monospacedDigit()
-                }.font(.caption).foregroundStyle(.green)
-            }
             if app.localConnected {
+                localReceiptStatus
                 Text("微信需保持登录，Mac 需开机。启动后只处理勾选好友的新私聊；已读和免打扰不影响回复。")
                     .font(.caption).foregroundStyle(PetTheme.muted)
                 HStack {
                     Button("刷新微信状态") { Task { await app.refreshCloud() } }
                     Spacer()
-                    Button("检测收发") { Task { await app.testLocalConnection() } }
-                        .disabled(app.running || app.starting)
+                    Button(app.localReceiptCheck == .checking ? "正在检测…" : "检测收发") {
+                        Task { await app.testLocalConnection() }
+                    }.disabled(app.running || app.starting || app.localReceiptCheck == .checking)
+                        .accessibilityIdentifier("local-test-receipt")
                 }.disabled(app.isBusy).foregroundStyle(PetTheme.gold)
                 Text("检测仅向文件传输助手发校验码，不给联系人发测试消息。")
                     .font(.caption2).foregroundStyle(PetTheme.muted)
@@ -611,6 +607,37 @@ struct DesktopReplyView: View {
             }
         }
         .onAppear { requestEditingFocus() }
+    }
+
+    @ViewBuilder
+    private var localReceiptStatus: some View {
+        switch app.localReceiptCheck {
+        case .checking:
+            Label("等待文件传输助手回执", systemImage: "clock")
+                .font(.caption).foregroundStyle(PetTheme.gold)
+        case .unconfirmed(let reason):
+            VStack(alignment: .leading, spacing: 4) {
+                Label("收发结果待核对", systemImage: "exclamationmark.circle").foregroundStyle(.orange)
+                Text(reason).foregroundStyle(PetTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }.font(.caption)
+        case .verified(let time):
+            verifiedReceipt(at: time)
+        case .idle:
+            if let time = app.filehelperVerifiedAt {
+                verifiedReceipt(at: time)
+            } else {
+                Label("等待检测收发", systemImage: "checkmark.seal")
+                    .font(.caption).foregroundStyle(PetTheme.muted)
+            }
+        }
+    }
+
+    private func verifiedReceipt(at time: Date) -> some View {
+        HStack(spacing: 6) {
+            Label("文件助手已实发并核对同账号回执", systemImage: "checkmark.seal.fill")
+            Text(time, style: .time).monospacedDigit()
+        }.font(.caption).foregroundStyle(.green)
     }
 
     private func lines(_ value: String) -> [String] {

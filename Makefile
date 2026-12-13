@@ -1,9 +1,13 @@
 PYTHON ?= python3
+export RUNTIME_APP
 
-.PHONY: build demo test test-swift test-python mobile-build mobile-test-phone mobile-test-pad
+.PHONY: build mac-test demo test test-swift test-python mobile-build mobile-test-phone mobile-test-pad
 
 build:
 	bash tools/build.sh
+
+mac-test:
+	bash tools/build.sh --mac-test
 
 demo: build
 	open "dist/智了 Preview.app" --args --demo

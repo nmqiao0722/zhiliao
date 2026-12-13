@@ -252,8 +252,12 @@ final class CicadaModel: ObservableObject {
         persist()
     }
 
-    func choose(cardID: String, candidateID: String) async {
+    func choose(cardID: String, candidateID: String, expectedRevision: Int? = nil) async {
         guard let card = current(cardID), card.isActionable else { return }
+        guard expectedRevision == nil || card.revision == expectedRevision else {
+            notice = "这版候选已更新，请先核对现在显示的回复。"
+            return
+        }
         if isDemo {
             guard running, let candidate = card.candidates.first(where: { $0.id == candidateID }) else { return }
             if card.state == "ready", (card.deadline ?? 0) <= now() { tick(); notice = "默认回复已经发送，请核对记录"; return }

@@ -8,7 +8,6 @@ final class MobileFlowTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--reset-demo"]
-        app.launch()
     }
     // Use one touch with no click retries; assert the resulting state.
     private func go(_ section: String, _ title: String) {
@@ -54,6 +53,7 @@ final class MobileFlowTests: XCTestCase {
     }
 
     func testFirstRunGuideCanBeSkippedAndReopenedWithoutRestartingReplies() {
+        app.launch()
         let step = app.staticTexts["guide-step"]
         XCTAssertTrue(step.waitForExistence(timeout: 5))
         XCTAssertEqual(step.label, "1 / 4")
@@ -81,6 +81,7 @@ final class MobileFlowTests: XCTestCase {
     }
 
     func testGuideDemoRequiresExplicitChoiceAndOpensReplyReview() {
+        app.launch()
         advanceGuideToLastStep()
         let demo = app.buttons["guide-demo"]
         XCTAssertTrue(demo.waitForExistence(timeout: 5)); demo.touchObservedCentre()
@@ -94,6 +95,7 @@ final class MobileFlowTests: XCTestCase {
     }
 
     func testGuideSetupOnlyOpensSettingsAndLeavesDemoPaused() {
+        app.launch()
         advanceGuideToLastStep()
         app.buttons["guide-setup"].touch()
         XCTAssertTrue(app.buttons["settings-connection"].waitForExistence(timeout: 5))
@@ -104,8 +106,8 @@ final class MobileFlowTests: XCTestCase {
     }
 
     func testCandidateTextAndSimulatedSendAreSeparateActions() {
-        advanceGuideToLastStep()
-        app.buttons["guide-demo"].touchObservedCentre()
+        app.launchArguments.append("--ui-review-fixture")
+        app.launch()
         let defaultText = app.staticTexts["它还挺会挑地方"]
         XCTAssertTrue(defaultText.waitForExistence(timeout: 5))
         defaultText.touch()
@@ -130,6 +132,7 @@ final class MobileFlowTests: XCTestCase {
     }
 
     func testNativeNavigationHoldEditAndBackgroundPause() throws {
+        app.launch()
         skipGuide()
         go("home", "智了")
         capture("01-native-home")
@@ -189,6 +192,7 @@ final class MobileFlowTests: XCTestCase {
     }
 
     func testPromptDraftSurvivesNavigationAndRelaunchWithoutStarting() throws {
+        app.launch()
         skipGuide()
         go("settings", "设置")
         app.buttons["settings-prompt"].touch()

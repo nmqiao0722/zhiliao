@@ -9,10 +9,12 @@ private final class NativeTestTokenStore: CloudTokenStoring {
     func remove() throws { removed += 1 }
 }
 
-private actor NativeTestService: CloudServing {
+private actor NativeTestService: LocalRuntimeServing {
     nonisolated let baseURL = URL(fileURLWithPath: "/local-wechat-test")
     private var state = "stopped"
     private var mode = "local_wechat"
+    private var code: String?
+    private var receipt: FilehelperReceipt?
     private var calls: [String] = []
     private var revision = "prompt-1"
     private var text = "用户已有的真实提示词"
@@ -33,7 +35,8 @@ private actor NativeTestService: CloudServing {
     }
     private func currentStatus() -> CloudStatus {
         CloudStatus(version: "15", mode: mode, state: state, bound: true,
-                    selected: 1, counts: ["done": 0], code: nil, modelConfigured: true)
+                    selected: 1, counts: ["done": 0], code: code, modelConfigured: true,
+                    filehelperReceipt: receipt)
     }
     func contacts() async throws -> CloudContacts {
         calls.append("contacts")
@@ -55,6 +58,20 @@ private actor NativeTestService: CloudServing {
     }
     func cicadaSnapshot() async throws -> CicadaSnapshot {
         CicadaSnapshot(items: [], feedback: [], serverTime: Date().timeIntervalSince1970, windowSeconds: 3, running: state == "running")
+    }
+    nonisolated func close() {}
+    func selftest() async throws -> LocalOperationResult {
+        calls.append("selftest")
+        state = "starting"; code = "starting"; receipt = nil
+        return try JSONDecoder().decode(LocalOperationResult.self, from: Data("{}".utf8))
+    }
+    func clear() async throws -> LocalOperationResult {
+        try JSONDecoder().decode(LocalOperationResult.self, from: Data("{}".utf8))
+    }
+    func finishSelfTest(receipt: FilehelperReceipt?) {
+        state = "stopped"
+        code = "startup_verified" // Older adapters could report this without receipt evidence.
+        self.receipt = receipt
     }
 }
 
@@ -110,6 +127,36 @@ final class LocalAppModelTests: XCTestCase {
         XCTAssertEqual(events.filter { $0 == "start" }.count, 1)
         XCTAssertEqual(events.filter { $0 == "stop" }.count, 1)
         await model.shutdownLocal()
+    }
+
+    @MainActor
+    func testLocalReceiptCheckRequiresSameAccountReceiptAndDoesNotStartReplies() async {
+        let client = NativeTestService()
+        let model = AppModel(defaults: defaults(), tokenStore: NativeTestTokenStore(),
+                             makeLocalClient: { client }, inspectLocal: { readyLocalRuntime() })
+        await model.connectLocal()
+        await model.testLocalConnection()
+        XCTAssertEqual(model.localReceiptCheck, .checking)
+        XCTAssertEqual(model.actionTitle, "停止收发检测")
+        await model.testLocalConnection()
+        await client.finishSelfTest(receipt: FilehelperReceipt(verified: false, at: 50))
+        await model.refreshCloud()
+        XCTAssertNil(model.filehelperVerifiedAt)
+        if case .unconfirmed(let message) = model.localReceiptCheck {
+            XCTAssertTrue(message.contains("尚未核对到"))
+        } else { XCTFail("Process exit can never prove delivery") }
+        XCTAssertFalse(model.running)
+        await model.testLocalConnection()
+        await client.finishSelfTest(receipt: FilehelperReceipt(verified: true, at: 100))
+        await model.refreshCloud()
+        XCTAssertEqual(model.localReceiptCheck, .verified(Date(timeIntervalSince1970: 100)))
+        XCTAssertFalse(model.starting)
+        XCTAssertFalse(model.running)
+        let events = await client.events()
+        XCTAssertEqual(events.filter { $0 == "selftest" }.count, 2)
+        XCTAssertFalse(events.contains("start"))
+        model.disconnect()
+        XCTAssertEqual(model.localReceiptCheck, .idle)
     }
 
     @MainActor

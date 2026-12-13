@@ -168,7 +168,7 @@ struct MainWorkspaceView: View {
                         .font(.system(size: 12)).padding(.vertical, 5).contentShape(Rectangle())
                 }.accessibilityIdentifier("guide-reopen")
                 Spacer()
-                Text("v0.6").font(.system(size: 10, design: .monospaced))
+                Text("v0.7").font(.system(size: 10, design: .monospaced))
             }.foregroundStyle(PetTheme.muted).padding(.horizontal, 24).padding(.bottom, 20)
         }.frame(width: 176).background(Color.black.opacity(0.23))
     }

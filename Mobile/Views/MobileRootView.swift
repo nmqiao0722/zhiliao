@@ -18,17 +18,22 @@ struct MobileRootView: View {
     @EnvironmentObject private var draftRevisions: MobileDraftRevisions
     @EnvironmentObject private var guide: FirstRunGuide
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.scenePhase) private var scenePhase
+    var opensReviewFixture = false
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    @SceneStorage("mobile.v06.section") private var selectedRaw = MobileSection.home.rawValue
+    @State private var hasPreparedReviewFixture = false
+    @State private var reviewFixtureSelection = MobileSection.review
+    @SceneStorage("mobile.v07.section") private var selectedRaw = MobileSection.home.rawValue
     private var selection: Binding<MobileSection> {
-        Binding(get: { MobileSection(rawValue: selectedRaw) ?? .home }, set: {
+        if opensReviewFixture { return $reviewFixtureSelection }
+        return Binding(get: { MobileSection(rawValue: selectedRaw) ?? .home }, set: {
             recordMobileUITestEvent("navigation=\($0.rawValue)")
             selectedRaw = $0.rawValue
         })
     }
     private var isWide: Bool { sizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad }
     private var showsGuide: Bool {
-        guide.isPresented && workspace.editingID == nil && workspace.feedbackID == nil
+        !opensReviewFixture && guide.isPresented && workspace.editingID == nil && workspace.feedbackID == nil
     }
     var body: some View {
         Group {
@@ -55,6 +60,12 @@ struct MobileRootView: View {
         .onAppear {
             recordMobileUITestEvent("root=\(selectedRaw)")
             reconcileMobileDrafts(model: model, workspace: workspace, revisions: draftRevisions)
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            // Seed the actual review page once, after the test scene becomes active.
+            guard opensReviewFixture, !hasPreparedReviewFixture, phase == .active else { return }
+            hasPreparedReviewFixture = true
+            model.startPairDemo(holdForPractice: true)
         }
         .onChange(of: cicada.cards) { _, _ in
             reconcileMobileDrafts(model: model, workspace: workspace, revisions: draftRevisions)
@@ -100,13 +111,13 @@ struct MobileRootView: View {
             }
         }
         .background(MobileTheme.background)
-        .overlay(alignment: .top) {
+        .safeAreaInset(edge: .top, spacing: 0) {
             if let notice = cicada.notice ?? model.notice {
                 HStack(alignment: .top) {
                     Text(notice).font(.caption).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
                     Button { cicada.notice = nil; model.notice = nil } label: { Image(systemName: "xmark") }
-                        .accessibilityLabel("关闭提示").frame(width: 36, height: 36)
+                        .accessibilityLabel("关闭提示").frame(width: 44, height: 44)
                 }
                 .padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
                 .frame(maxWidth: 600).padding(.horizontal, 18).padding(.top, 8)
@@ -137,8 +148,8 @@ struct MobileHomeView: View {
     @EnvironmentObject private var guide: FirstRunGuide
     let openReview: () -> Void
     let openChats: () -> Void
-    private var latestPending: CicadaCard? {
-        cicada.cards.reversed().first { ["ready", "editing", "paused", "submitting"].contains($0.state) }
+    private var nextPending: CicadaCard? {
+        ReplyQueue.rows(cards: cicada.cards, scope: .pending).first
     }
     var body: some View {
         ScrollView {
@@ -181,7 +192,7 @@ struct MobileHomeView: View {
                             Image(systemName: "tray").foregroundStyle(MobileTheme.gold).frame(width: 24)
                             VStack(alignment: .leading, spacing: 5) {
                                 Text("待回复").font(.subheadline.weight(.medium))
-                                if let card = latestPending {
+                                if let card = nextPending {
                                     Text(card.contactName + " · " + card.incoming)
                                         .font(.caption).foregroundStyle(MobileTheme.muted).lineLimit(2)
                                 }

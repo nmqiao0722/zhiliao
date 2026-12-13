@@ -1,5 +1,14 @@
 import SwiftUI
 
+private let opensReviewFixture: Bool = {
+    #if DEBUG
+    let arguments = ProcessInfo.processInfo.arguments
+    return arguments.contains("--ui-testing") && arguments.contains("--ui-review-fixture")
+    #else
+    return false
+    #endif
+}()
+
 @main
 struct ZhiliaoMobileApp: App {
     @Environment(\.scenePhase) private var scenePhase
@@ -10,7 +19,9 @@ struct ZhiliaoMobileApp: App {
     @StateObject private var guide: FirstRunGuide
 
     init() {
-        let defaults = UserDefaults.standard
+        let defaults = opensReviewFixture
+            ? UserDefaults(suiteName: "cn.zhiliao.public.preview.mobile-review-fixture")!
+            : .standard
         if ProcessInfo.processInfo.arguments.contains("--reset-demo") {
             try? FileManager.default.removeItem(at: mobileUITestTraceURL)
             for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(AppModel.storagePrefix) {
@@ -23,7 +34,7 @@ struct ZhiliaoMobileApp: App {
         let testCicada = ProcessInfo.processInfo.arguments.contains("--ui-testing")
             ? CicadaModel(defaults: defaults, now: { 100 }, automatic: false) : nil
         _model = StateObject(wrappedValue: AppModel(defaults: defaults,
-            tokenStore: KeychainTokenStore(service: "com.zhiliao.mobile.preview.v06.control"), cicada: testCicada))
+            tokenStore: KeychainTokenStore(service: "com.zhiliao.mobile.preview.v07.control"), cicada: testCicada))
         _workspace = StateObject(wrappedValue: ReplyWorkspace(defaults: defaults))
         _promptDraft = StateObject(wrappedValue: MobilePromptDraft(defaults: defaults))
         _draftRevisions = StateObject(wrappedValue: MobileDraftRevisions(defaults: defaults))
@@ -32,7 +43,7 @@ struct ZhiliaoMobileApp: App {
 
     var body: some Scene {
         WindowGroup {
-            MobileRootView()
+            MobileRootView(opensReviewFixture: opensReviewFixture)
                 .environmentObject(model)
                 .environmentObject(model.cicada)
                 .environmentObject(workspace)

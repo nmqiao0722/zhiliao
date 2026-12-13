@@ -1,5 +1,12 @@
 import Foundation
 
+enum LocalReceiptCheck: Equatable {
+    case idle
+    case checking
+    case verified(Date)
+    case unconfirmed(String)
+}
+
 /// Values returned by local-only maintenance operations. No backend error text is surfaced.
 enum LocalJSONValue: Codable, Equatable, Sendable {
     case object([String: LocalJSONValue]), array([LocalJSONValue]), string(String)
