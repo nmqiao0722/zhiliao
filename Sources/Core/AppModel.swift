@@ -177,7 +177,7 @@ final class AppModel: ObservableObject {
     func startContactPractice(_ id: String, incoming: String? = nil) -> Bool {
         guard demoVisible, !isBusy, let person = contact(id), person.isSelected else { return false }
         let custom = incoming?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let custom, custom.isEmpty || custom.unicodeScalars.count > 2000 || custom.contains("\0") {
+        if let custom, !Self.isValidPracticeIncoming(custom) {
             notice = "请填写一条不超过 2000 字的模拟来信。"
             return false
         }
@@ -190,13 +190,37 @@ final class AppModel: ObservableObject {
                 && $0.sourceIncoming?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
         }
         let text = custom ?? reference?.sourceIncoming ?? "这猫把我包当窝了"
-        guard cicada.receiveDemo(peer: id, name: person.name, incoming: text, isolatedPractice: true) else {
-            return false
+        return createPractice(for: person, incoming: text) != nil
+    }
+
+    func canReplayDemoReply(_ card: CicadaCard) -> Bool {
+        demoVisible && card.state == "sent" && contact(card.peer)?.isSelected == true &&
+        Self.isValidPracticeIncoming(card.incoming.trimmingCharacters(in: .whitespacesAndNewlines)) &&
+        ReplyDraft.normalized(card.chosenMessages) != nil
+    }
+
+    func replayDemoReply(_ cardID: String, expectedRevision: Int) -> CicadaCard? {
+        guard !isBusy, let source = cicada.cards.first(where: { $0.id == cardID }),
+              source.revision == expectedRevision, canReplayDemoReply(source),
+              let person = contact(source.peer) else { return nil }
+        if cicada.cards.contains(where: { $0.peer == person.id && $0.isPending }) {
+            notice = "这位联系人还有一条待处理回复，处理后就可以用这句再练。"
+            return nil
         }
-        messages.append(ChatMessage(contactID: id, text: text, isOutgoing: false))
+        return createPractice(for: person, incoming: source.incoming, previousReply: source.chosenMessages)
+    }
+
+    private static func isValidPracticeIncoming(_ text: String) -> Bool {
+        !text.isEmpty && text.unicodeScalars.count <= 2000 && !text.contains("\0")
+    }
+
+    private func createPractice(for person: Person, incoming: String, previousReply: [String]? = nil) -> CicadaCard? {
+        guard let card = cicada.receiveDemo(peer: person.id, name: person.name, incoming: incoming,
+                                            isolatedPractice: true, previousPracticeReply: previousReply) else { return nil }
+        messages.append(ChatMessage(contactID: person.id, text: incoming, isOutgoing: false))
         notice = nil
         persistDemo()
-        return true
+        return card
     }
 
     func setSelected(_ id: String, _ selected: Bool) {

@@ -123,6 +123,55 @@ final class AppModelTests: XCTestCase {
     }
 
     @MainActor
+    func testReplayCreatesSeparateHeldCardAndRetainsPreviousReplyAfterRestart() async throws {
+        let defaults = isolatedDefaults()
+        let cicada = CicadaModel(defaults: defaults, now: { 100 }, automatic: false)
+        let model = AppModel(defaults: defaults, tokenStore: MemoryTokenStore(), cicada: cicada)
+        let person = try XCTUnwrap(model.contacts.first(where: \.isSelected))
+        let incoming = "上次那本书你读完了吗"
+        XCTAssertTrue(model.startContactPractice(person.id, incoming: incoming))
+        let original = try XCTUnwrap(cicada.cards.last)
+        XCTAssertFalse(model.canReplayDemoReply(original))
+        let firstReply = ["还剩一章", "今晚应该能看完"]
+        let sent = await cicada.submitEdit(cardID: original.id, messages: firstReply)
+        XCTAssertTrue(sent)
+        let history = try XCTUnwrap(cicada.cards.last)
+        XCTAssertNil(model.replayDemoReply(history.id, expectedRevision: original.revision))
+        XCTAssertTrue(model.canReplayDemoReply(history))
+
+        let replay = try XCTUnwrap(model.replayDemoReply(history.id, expectedRevision: history.revision))
+        XCTAssertNotEqual(replay.id, history.id)
+        XCTAssertEqual(replay.peer, history.peer)
+        XCTAssertEqual(replay.incoming, incoming)
+        XCTAssertEqual(replay.previousPracticeReply, firstReply)
+        XCTAssertEqual(replay.state, "editing")
+        XCTAssertNil(replay.deadline)
+        XCTAssertFalse(model.running)
+        XCTAssertNil(model.replayDemoReply(history.id, expectedRevision: history.revision))
+        XCTAssertEqual(cicada.cards.first, history)
+        XCTAssertEqual(cicada.cards.count, 2)
+
+        let restored = CicadaModel(defaults: defaults, now: { 200 }, automatic: false)
+        XCTAssertEqual(restored.cards.last, replay)
+        XCTAssertEqual(restored.cards.first, history)
+        XCTAssertFalse(restored.running)
+
+        let workspace = ReplyWorkspace(defaults: defaults)
+        workspace.editingID = replay.id
+        workspace.editText = "我差点忘了这本"
+        let comparison = try XCTUnwrap(replay.previousPracticeReply)
+        XCTAssertTrue(workspace.restoreCandidate(cardID: replay.id, messages: comparison))
+        XCTAssertEqual(workspace.editText, firstReply.joined(separator: "\n"))
+        XCTAssertTrue(workspace.undoCandidateRestore(cardID: replay.id))
+        XCTAssertEqual(workspace.editText, "我差点忘了这本")
+        let submitted = await cicada.submitEdit(cardID: replay.id, messages: ReplyDraft(text: workspace.editText).messages)
+        XCTAssertTrue(submitted)
+        XCTAssertEqual(cicada.cards.first, history)
+        XCTAssertEqual(cicada.cards.last?.chosenMessages, ["我差点忘了这本"])
+        XCTAssertFalse(model.running)
+    }
+
+    @MainActor
     func testResetTouchesOnlyThisAppsDemoAndCreatesFreshSampleIDs() async throws {
         let defaults = isolatedDefaults()
         defaults.set("保留其他应用设置", forKey: "unrelated.setting")

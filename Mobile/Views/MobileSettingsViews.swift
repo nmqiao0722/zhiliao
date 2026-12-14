@@ -6,7 +6,7 @@ struct MobileSettingsView: View {
     @EnvironmentObject private var promptDraft: MobilePromptDraft
     @EnvironmentObject private var guide: FirstRunGuide
     @State private var confirmReset = false
-    @AppStorage("mobile.v08.quiet-motion") private var quietMotion = false
+    @AppStorage("mobile.v09.quiet-motion") private var quietMotion = false
     var body: some View {
         List {
             Section("回复") {
@@ -45,7 +45,7 @@ struct MobileSettingsView: View {
                 }
             }
             Section {
-                Text("智了 · v0.8").font(.caption).foregroundStyle(MobileTheme.muted)
+                Text("智了 · v0.9").font(.caption).foregroundStyle(MobileTheme.muted)
             }
         }.scrollContentBackground(.hidden).background(MobileTheme.background).navigationTitle("设置")
     }

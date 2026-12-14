@@ -363,11 +363,23 @@ struct DesktopReplyView: View {
                         .font(.caption).foregroundStyle(PetTheme.muted)
                 }
                 if ["sent", "cancelled", "error"].contains(card.state) {
-                    Button("这句像不像我") {
-                        workspace.openFeedback(id: card.id, cards: model.cards, feedback: model.feedback)
-                        selectSection(1); requestEditingFocus()
+                    HStack(spacing: 16) {
+                        Button("这句像不像我") {
+                            workspace.openFeedback(id: card.id, cards: model.cards, feedback: model.feedback)
+                            selectSection(1); requestEditingFocus()
+                        }.accessibilityIdentifier("feedback-\(card.id)")
+                        if app.canReplayDemoReply(card) {
+                            Button("再练这条") {
+                                guard let replay = app.replayDemoReply(card.id, expectedRevision: card.revision) else { return }
+                                if embedded {
+                                    replyScope.wrappedValue = .pending
+                                    replySearch.wrappedValue = ""
+                                }
+                                beginEdit(replay)
+                            }.disabled(app.isBusy)
+                                .accessibilityIdentifier("practice-replay-\(card.id)")
+                        }
                     }.font(.caption).foregroundStyle(PetTheme.gold)
-                        .accessibilityIdentifier("feedback-\(card.id)")
                 }
             }
         }.padding(12).background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 15))
@@ -447,6 +459,20 @@ struct DesktopReplyView: View {
             }
             Label("这条自动发送已暂停", systemImage: "pause.circle").font(.caption).foregroundStyle(PetTheme.gold)
             Text(card.incoming).font(.subheadline).foregroundStyle(PetTheme.muted)
+            if model.isDemo, let previous = card.previousPracticeReply, !previous.isEmpty {
+                DisclosureGroup("对照上次回复") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(previous.enumerated()), id: \.offset) { _, message in
+                            Text(message).font(.caption).textSelection(.enabled)
+                        }
+                        Button("用上次回复") {
+                            _ = workspace.restoreCandidate(cardID: card.id, messages: previous)
+                        }.foregroundStyle(PetTheme.gold)
+                            .disabled(model.isBusy(for: card.id))
+                            .accessibilityIdentifier("restore-practice-reply")
+                    }.padding(.vertical, 7)
+                }.font(.caption).accessibilityIdentifier("previous-practice-reply")
+            }
             DisclosureGroup("对照原候选") {
                 ForEach(card.candidates) { candidate in
                     VStack(alignment: .leading, spacing: 6) {

@@ -86,6 +86,7 @@ struct MobileReviewView: View {
 }
 
 struct MobileReviewCard: View {
+    @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var cicada: CicadaModel
     @EnvironmentObject private var workspace: ReplyWorkspace
     @EnvironmentObject private var draftRevisions: MobileDraftRevisions
@@ -143,6 +144,12 @@ struct MobileReviewCard: View {
                 if ["sent", "error", "cancelled"].contains(card.state) {
                     Button { openFeedback() } label: { Label("这次，像不像我？", systemImage: "leaf") }
                         .font(.subheadline).accessibilityIdentifier("review-feedback-" + card.id)
+                }
+                if model.canReplayDemoReply(card) {
+                    Button { replay() } label: {
+                        Label("再练这条", systemImage: "arrow.counterclockwise")
+                            .font(.subheadline).frame(minHeight: 44)
+                    }.accessibilityIdentifier("review-replay-" + card.id)
                 }
             }
         }.mobileSurface().accessibilityElement(children: .contain)
@@ -210,6 +217,13 @@ struct MobileReviewCard: View {
             openEditor(latest)
         }
     }
+
+    private func replay() {
+        guard let practice = model.replayDemoReply(card.id, expectedRevision: card.revision) else { return }
+        workspace.cancelPendingEditingRequest()
+        openEditor(practice)
+    }
+
     private func openEditor(_ current: CicadaCard) {
         let savedDraft = workspace.editDrafts[current.id]
         if savedDraft == nil { draftRevisions.capture(cardID: current.id, revision: current.revision) }
@@ -253,6 +267,20 @@ struct MobileReplyEditor: View {
                             .padding(10).background(MobileTheme.surface, in: RoundedRectangle(cornerRadius: 16))
                             .accessibilityIdentifier("reply-editor").disabled(cicada.isBusy(for: card.id))
                         draftPreview(draft)
+                        if cicada.isDemo, let previous = card.previousPracticeReply, !previous.isEmpty {
+                            DisclosureGroup("对照上次回复") {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    ForEach(Array(previous.enumerated()), id: \.offset) { _, message in
+                                        Text(message).font(.subheadline)
+                                            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                                    }
+                                    Button("用上次回复") {
+                                        workspace.restoreCandidate(cardID: card.id, messages: previous)
+                                    }.font(.subheadline).disabled(cicada.isBusy(for: card.id))
+                                        .accessibilityIdentifier("reply-use-previous")
+                                }.padding(.top, 10)
+                            }.accessibilityIdentifier("reply-previous-practice")
+                        }
                         DisclosureGroup("回看本条候选") {
                             VStack(alignment: .leading, spacing: 16) {
                                 ForEach(Array(card.candidates.enumerated()), id: \.element.id) { index, candidate in

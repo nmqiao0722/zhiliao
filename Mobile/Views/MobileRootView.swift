@@ -23,7 +23,7 @@ struct MobileRootView: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var hasPreparedReviewFixture = false
     @State private var reviewFixtureSelection = MobileSection.review
-    @SceneStorage("mobile.v08.section") private var selectedRaw = MobileSection.home.rawValue
+    @SceneStorage("mobile.v09.section") private var selectedRaw = MobileSection.home.rawValue
     private var selection: Binding<MobileSection> {
         if opensReviewFixture { return $reviewFixtureSelection }
         return Binding(get: { MobileSection(rawValue: selectedRaw) ?? .home }, set: {

@@ -16,6 +16,7 @@ struct CicadaCard: Codable, Equatable, Identifiable, Sendable {
     var chosenMessages: [String]
     var error: String
     var isolatedPractice: Bool? = nil
+    var previousPracticeReply: [String]? = nil
     var isActionable: Bool { ["ready", "editing"].contains(state) }
     var isPending: Bool { ["ready", "editing", "paused", "submitting"].contains(state) }
     var title: String { contactName }
@@ -41,6 +42,7 @@ struct CicadaCard: Codable, Equatable, Identifiable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, peer, incoming, candidates, state, revision, deadline, error
         case isolatedPractice = "isolated_practice"
+        case previousPracticeReply = "previous_practice_reply"
         case contactName = "contact_name", selectedID = "selected_id", chosenMessages = "chosen_messages"
     }
 }
@@ -214,19 +216,21 @@ final class CicadaModel: ObservableObject {
     /// Preset generation is deterministic and is never called a DeepSeek result.
     @discardableResult
     func receiveDemo(peer: String, name: String, incoming: String, holdForPractice: Bool = false,
-                     isolatedPractice: Bool = false) -> Bool {
+                     isolatedPractice: Bool = false, previousPracticeReply: [String]? = nil) -> CicadaCard? {
         guard isDemo, running || isolatedPractice,
-              people.contains(where: { $0.id == peer && $0.isSelected }), !incoming.isEmpty else { return false }
+              people.contains(where: { $0.id == peer && $0.isSelected }), !incoming.isEmpty else { return nil }
         let held = holdForPractice || isolatedPractice
         let occupied = cards.contains { $0.peer == peer && $0.isPending }
-        guard !held || !occupied else { return false }
+        guard !held || !occupied else { return nil }
         let candidates = demoCandidates(peer: peer, incoming: incoming)
         let state = held ? "editing" : (occupied ? "paused" : "ready")
-        cards.append(CicadaCard(id: UUID().uuidString, peer: peer, contactName: name, incoming: incoming,
-                                candidates: candidates, selectedID: candidates[0].id,
-                                state: state, revision: 1,
-                                deadline: state == "ready" ? now() + 3 : nil, chosenMessages: [], error: "",
-                                isolatedPractice: isolatedPractice ? true : nil))
+        let card = CicadaCard(id: UUID().uuidString, peer: peer, contactName: name, incoming: incoming,
+                              candidates: candidates, selectedID: candidates[0].id,
+                              state: state, revision: 1,
+                              deadline: state == "ready" ? now() + 3 : nil, chosenMessages: [], error: "",
+                              isolatedPractice: isolatedPractice ? true : nil,
+                              previousPracticeReply: isolatedPractice ? previousPracticeReply.flatMap(ReplyDraft.normalized) : nil)
+        cards.append(card)
         if cards.count > 200 {
             let protected = Set(feedback.map(\.id))
             let recent = Set(cards.filter { ["sent", "cancelled", "error"].contains($0.state) }.suffix(100).map(\.id))
@@ -235,7 +239,7 @@ final class CicadaModel: ObservableObject {
             cards = Array(completed) + pending
         }
         persist(); ensureTimer()
-        return true
+        return card
     }
 
     func canSendManually(_ card: CicadaCard) -> Bool {
