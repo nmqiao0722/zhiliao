@@ -69,6 +69,7 @@ struct MainWorkspaceView: View {
 
     @State private var contactSearch = ""
     @State private var selectedContactID: String?
+    @State private var practicePerson: Person?
     @State private var promptText = ""
     @State private var loadedPrompt = ""
     @State private var promptContext: PromptEditContext?
@@ -130,6 +131,12 @@ struct MainWorkspaceView: View {
                                     },
                                     onSetup: { guide.complete(); navigation.selection = .connection })
         }
+        .sheet(item: $practicePerson) { person in
+            DesktopPracticeComposer(app: app, cicada: cicada, person: person) {
+                practicePerson = nil
+                navigation.openReplies(peerID: person.id)
+            }
+        }
     }
 
     private var sidebar: some View {
@@ -168,7 +175,7 @@ struct MainWorkspaceView: View {
                         .font(.system(size: 12)).padding(.vertical, 5).contentShape(Rectangle())
                 }.accessibilityIdentifier("guide-reopen")
                 Spacer()
-                Text("v0.7").font(.system(size: 10, design: .monospaced))
+                Text("v0.8").font(.system(size: 10, design: .monospaced))
             }.foregroundStyle(PetTheme.muted).padding(.horizontal, 24).padding(.bottom, 20)
         }.frame(width: 176).background(Color.black.opacity(0.23))
     }
@@ -404,7 +411,7 @@ struct MainWorkspaceView: View {
                 .help("打开\(person.name)的表达")
             if app.demoVisible && person.isSelected {
                 Button("练习回复") {
-                    if app.startContactPractice(person.id) { navigation.openReplies(peerID: person.id) }
+                    practicePerson = person
                 }
                 .disabled(app.isBusy)
                 .accessibilityIdentifier("contact-practice-\(person.id)")
@@ -600,5 +607,59 @@ struct MainWorkspaceView: View {
         promptText = app.prompt
         loadedPrompt = app.prompt
         promptContext = app.promptEditContext
+    }
+}
+
+private struct DesktopPracticeComposer: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var app: AppModel
+    @ObservedObject var cicada: CicadaModel
+    let person: Person
+    let onPrepared: () -> Void
+    @State private var incoming = ""
+    @State private var issue: String?
+
+    private var cleaned: String { incoming.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var count: Int { cleaned.unicodeScalars.count }
+    private var hasPending: Bool { cicada.cards.contains { $0.peer == person.id && $0.isPending } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("和\(person.name)练习").font(.headline)
+            Text("写一句模拟来信，慢慢试怎么回。").font(.subheadline).foregroundStyle(PetTheme.muted)
+            TextEditor(text: $incoming)
+                .font(.body).scrollContentBackground(.hidden)
+                .padding(8).frame(height: 100)
+                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityLabel("自定义模拟来信")
+                .accessibilityIdentifier("practice-incoming")
+            Text("\(count) / 2000 字").font(.caption).monospacedDigit()
+                .foregroundStyle(count > 2000 ? .orange : PetTheme.muted)
+            if let issue {
+                Text(issue).font(.caption).foregroundStyle(.orange)
+            }
+            HStack {
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button(hasPending ? "查看已有回复" : "用示例") { prepare(nil) }
+                    .accessibilityIdentifier("practice-use-example")
+                Button("开始练习") { prepare(cleaned) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(count == 0 || count > 2000)
+                    .accessibilityIdentifier("practice-start")
+            }
+            .buttonStyle(.bordered)
+            .disabled(app.isBusy)
+        }
+        .padding(22).frame(width: 440)
+        .onChange(of: incoming) { _, _ in issue = nil }
+    }
+
+    private func prepare(_ text: String?) {
+        if app.startContactPractice(person.id, incoming: text) {
+            onPrepared()
+        } else {
+            issue = app.notice ?? "暂时无法开始练习，来信内容仍保留。"
+        }
     }
 }

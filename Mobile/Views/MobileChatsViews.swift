@@ -38,6 +38,8 @@ struct MobileChatsView: View {
 struct MobileChatDetailView: View {
     @EnvironmentObject private var model: AppModel
     let contactID: String
+    @State private var showsPracticeComposer = false
+    @State private var opensPracticeAfterDismissal = false
     @State private var showsPractice = false
     @FocusState private var focused: Bool
     private var draft: Binding<String> {
@@ -70,7 +72,7 @@ struct MobileChatDetailView: View {
                                 }.accessibilityIdentifier("contact-expressions-" + person.id)
                                 if model.demoVisible && person.isSelected {
                                     Button {
-                                        showsPractice = model.startContactPractice(person.id)
+                                        showsPracticeComposer = true
                                     } label: {
                                         Label("练习回复", systemImage: "play.circle").frame(minHeight: 44)
                                     }.disabled(model.isBusy)
@@ -112,6 +114,98 @@ struct MobileChatDetailView: View {
             }
         }.background(MobileTheme.background).navigationTitle(model.contact(contactID)?.name ?? "会话")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $showsPracticeComposer, onDismiss: openPreparedPractice) {
+                MobileContactPracticeView(contactID: contactID) {
+                    opensPracticeAfterDismissal = true
+                    showsPracticeComposer = false
+                }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
             .navigationDestination(isPresented: $showsPractice) { MobileReviewView(peer: contactID) }
+    }
+
+    private func openPreparedPractice() {
+        guard opensPracticeAfterDismissal else { return }
+        opensPracticeAfterDismissal = false
+        if model.demoVisible, model.contact(contactID)?.isSelected == true { showsPractice = true }
+    }
+}
+
+private struct MobileContactPracticeView: View {
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var cicada: CicadaModel
+    @Environment(\.dismiss) private var dismiss
+    let contactID: String
+    let onStarted: () -> Void
+    @State private var incoming = ""
+    @State private var error: String?
+
+    private var canStart: Bool {
+        model.demoVisible && !model.isBusy && model.contact(contactID)?.isSelected == true
+    }
+    private var normalizedIncoming: String { incoming.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var characterCount: Int { normalizedIncoming.unicodeScalars.count }
+    private var hasPending: Bool { cicada.cards.contains { $0.peer == contactID && $0.isPending } }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let person = model.contact(contactID) {
+                        Text(person.name).font(.subheadline).foregroundStyle(MobileTheme.muted)
+                    }
+                    Label("模拟来信 · 无倒计时", systemImage: "bubble.left")
+                        .font(.subheadline.weight(.medium))
+                    TextEditor(text: $incoming)
+                        .scrollContentBackground(.hidden)
+                        .frame(minHeight: 96)
+                        .padding(8)
+                        .background(MobileTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+                        .accessibilityLabel("自定义模拟来信")
+                        .accessibilityIdentifier("practice-incoming")
+                    Text("\(characterCount) / 2000 字")
+                        .font(.caption).monospacedDigit()
+                        .foregroundStyle(characterCount > 2000 ? .orange : MobileTheme.muted)
+                    if let error {
+                        Text(error).font(.callout).foregroundStyle(.orange)
+                            .accessibilityIdentifier("practice-error")
+                    }
+                    ViewThatFits {
+                        HStack(spacing: 14) { practiceActions }
+                        VStack(alignment: .leading, spacing: 14) { practiceActions }
+                    }
+                }.padding(22).mobilePage()
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("练习回复")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+            .background(MobileTheme.background)
+        }
+    }
+
+    @ViewBuilder
+    private var practiceActions: some View {
+        Button(hasPending ? "查看已有回复" : "用示例") { start(incoming: nil) }
+            .buttonStyle(.bordered).disabled(!canStart)
+            .accessibilityIdentifier("practice-use-example")
+        Button("开始练习") { start(incoming: normalizedIncoming) }
+            .buttonStyle(.borderedProminent).foregroundStyle(.black)
+            .disabled(!canStart || characterCount == 0 || characterCount > 2000)
+            .accessibilityIdentifier("practice-start")
+    }
+
+    private func start(incoming: String?) {
+        guard canStart else { return }
+        if model.startContactPractice(contactID, incoming: incoming) {
+            onStarted()
+        } else {
+            error = model.notice ?? "暂时无法开始练习，来信内容仍保留。"
+        }
     }
 }

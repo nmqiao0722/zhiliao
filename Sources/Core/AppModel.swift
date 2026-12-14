@@ -88,7 +88,7 @@ final class AppModel: ObservableObject {
         // Restoring this app never starts a reply loop, connects to a server, or reads a keychain item.
         running = false
         self.cicada.onDemoSend = { [weak self] peer, parts in
-            guard let self, self.isDemo, self.running, self.contact(peer)?.isSelected == true else { return }
+            guard let self, self.isDemo, self.contact(peer)?.isSelected == true else { return }
             let stamp = Date()
             for (index, text) in parts.enumerated() {
                 self.messages.append(ChatMessage(contactID: peer, text: text, isOutgoing: true,
@@ -173,19 +173,29 @@ final class AppModel: ObservableObject {
         cicada.simulate(holdForPractice: holdForPractice)
     }
 
-    /// Opens or creates a held reply for exactly one selected demo contact.
-    /// An existing candidate or draft takes precedence over new practice data.
-    func startContactPractice(_ id: String) -> Bool {
-        guard demoVisible, !isBusy, contact(id)?.isSelected == true else { return false }
-        if cicada.cards.contains(where: { $0.peer == id && $0.isPending }) { return true }
-        if !running { toggleRunning() }
-        guard running else { return false }
+    /// Creates a held synthetic card without changing the ordinary queue's run state.
+    func startContactPractice(_ id: String, incoming: String? = nil) -> Bool {
+        guard demoVisible, !isBusy, let person = contact(id), person.isSelected else { return false }
+        let custom = incoming?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let custom, custom.isEmpty || custom.unicodeScalars.count > 2000 || custom.contains("\0") {
+            notice = "请填写一条不超过 2000 字的模拟来信。"
+            return false
+        }
+        if cicada.cards.contains(where: { $0.peer == id && $0.isPending }) {
+            notice = "这位联系人还有一条待处理回复。"
+            return custom == nil
+        }
         let reference = cicada.feedback.reversed().first {
             $0.peer == id && $0.scope == "peer" && $0.isActiveExample
                 && $0.sourceIncoming?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
         }
-        receiveDemo(reference?.sourceIncoming ?? "这猫把我包当窝了", from: id,
-                    clearComposer: false, holdForPractice: true)
+        let text = custom ?? reference?.sourceIncoming ?? "这猫把我包当窝了"
+        guard cicada.receiveDemo(peer: id, name: person.name, incoming: text, isolatedPractice: true) else {
+            return false
+        }
+        messages.append(ChatMessage(contactID: id, text: text, isOutgoing: false))
+        notice = nil
+        persistDemo()
         return true
     }
 

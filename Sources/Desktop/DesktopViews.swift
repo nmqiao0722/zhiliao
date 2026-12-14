@@ -387,7 +387,7 @@ struct DesktopReplyView: View {
                 .controlSize(.small)
                 .accessibilityLabel("\(sendTitle) · 方案 \(index + 1)")
                 .accessibilityIdentifier("send-candidate-\(card.id)-\(candidate.id)")
-                .disabled(!model.running || !card.isActionable || model.isBusy(for: card.id))
+                .disabled(!model.canSendManually(card) || model.isBusy(for: card.id))
             }
             ForEach(Array(candidate.messages.enumerated()), id: \.offset) { _, text in
                 Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -438,7 +438,8 @@ struct DesktopReplyView: View {
     }
 
     private func editPane(_ card: CicadaCard) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let draft = ReplyDraft(text: editText)
+        return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("给 \(card.contactName)").font(.headline)
                 Spacer()
@@ -470,6 +471,20 @@ struct DesktopReplyView: View {
                 .disabled(model.isBusy(for: card.id))
             Text("每行一条，最多三条。收起气泡也不会恢复倒计时。")
                 .font(.caption).foregroundStyle(PetTheme.muted)
+            if let issue = draft.issue {
+                Text(issue).font(.caption).foregroundStyle(.orange)
+                    .accessibilityIdentifier("reply-draft-issue")
+            } else {
+                DisclosureGroup("预览 \(draft.messages.count) 条消息") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(draft.messages.enumerated()), id: \.offset) { index, message in
+                            Label(message, systemImage: "\(index + 1).circle")
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }.padding(.vertical, 7)
+                }.font(.caption).foregroundStyle(PetTheme.gold)
+                    .accessibilityIdentifier("reply-draft-preview")
+            }
             if app.demoVisible {
                 Text("演示改稿自动保存在本机，重开后可点“继续编辑”找回。")
                     .font(.caption2).foregroundStyle(PetTheme.muted)
@@ -485,14 +500,20 @@ struct DesktopReplyView: View {
                     }
                 }.disabled(model.isBusy(for: card.id))
                 Spacer()
-                Button("确认发送") {
+                Button(model.isDemo && card.isolatedPractice == true ? "模拟提交" : "确认发送") {
                     let id = card.id
                     let submitted = editText
-                    let messages = lines(submitted)
-                    Task { if await model.submitEdit(cardID: id, messages: messages) {
-                        if editingID == id && editText == submitted { editingID = nil }
-                    } }
-                }.disabled(!model.running || model.isBusy(for: card.id))
+                    let submittedDraft = ReplyDraft(text: submitted)
+                    guard submittedDraft.issue == nil else { return }
+                    Task { @MainActor in
+                        guard editingID == id, editText == submitted,
+                              model.cards.first(where: { $0.id == id })?.revision == card.revision else { return }
+                        if await model.submitEdit(cardID: id, messages: submittedDraft.messages),
+                           editingID == id, editText == submitted {
+                            editingID = nil
+                        }
+                    }
+                }.disabled(draft.issue != nil || !model.canSendManually(card) || model.isBusy(for: card.id))
                     .foregroundStyle(PetTheme.gold)
             }
         }
@@ -640,7 +661,4 @@ struct DesktopReplyView: View {
         }.font(.caption).foregroundStyle(.green)
     }
 
-    private func lines(_ value: String) -> [String] {
-        value.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-    }
 }

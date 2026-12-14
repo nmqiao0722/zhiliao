@@ -1,6 +1,37 @@
 import Foundation
 import Combine
 
+struct ReplyDraft {
+    let messages: [String]
+    let issue: String?
+
+    init(text: String) {
+        messages = text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        issue = Self.validationIssue(messages)
+    }
+
+    static func normalized(_ messages: [String]) -> [String]? {
+        let trimmed = messages.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return validationIssue(trimmed) == nil ? trimmed : nil
+    }
+
+    private static func validationIssue(_ messages: [String]) -> String? {
+        guard !messages.isEmpty else { return "先写一句想回复的话。" }
+        guard messages.count <= 3 else { return "最多发送三条，请合并多余的行。" }
+        guard messages.allSatisfy({ !$0.isEmpty }) else { return "每条消息都需要有内容。" }
+        guard messages.allSatisfy({ $0.unicodeScalars.count <= 2000 }) else {
+            return "有一条消息超过 2000 字，请缩短后再发送。"
+        }
+        guard messages.allSatisfy({
+            !$0.unicodeScalars.contains(where: { $0.value < 32 && ![9, 10].contains($0.value) })
+        }) else { return "内容含有不可发送的控制字符，请重新输入该行。" }
+        guard Set(messages).count == messages.count else { return "有重复的消息，请删掉重复行。" }
+        return nil
+    }
+}
+
 struct ReplyRecord: Equatable {
     let title: String
     let text: String

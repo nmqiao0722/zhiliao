@@ -87,6 +87,42 @@ final class AppModelTests: XCTestCase {
     }
 
     @MainActor
+    func testCustomPracticeSendsExplicitlyWhileOtherDemoRepliesStayPaused() async throws {
+        let defaults = isolatedDefaults()
+        let cicada = CicadaModel(defaults: defaults, now: { 100 }, automatic: false)
+        let model = AppModel(defaults: defaults, tokenStore: MemoryTokenStore(), cicada: cicada)
+        let peers = model.contacts.filter(\.isSelected)
+        let first = try XCTUnwrap(peers.first)
+        let second = try XCTUnwrap(peers.dropFirst().first)
+        model.toggleRunning()
+        model.sendDemo("等待另一条", to: second.id)
+        model.toggleRunning()
+        let other = try XCTUnwrap(cicada.cards.last)
+        XCTAssertEqual(other.state, "paused")
+
+        let messageCount = model.messages.count
+        XCTAssertFalse(model.startContactPractice(first.id, incoming: " \n "))
+        XCTAssertFalse(model.startContactPractice(first.id, incoming: String(repeating: "长", count: 2001)))
+        XCTAssertEqual(model.messages.count, messageCount)
+        XCTAssertTrue(model.startContactPractice(first.id, incoming: "  明天去看展吗？ \n"))
+        let practice = try XCTUnwrap(cicada.cards.last)
+        XCTAssertFalse(model.running)
+        XCTAssertEqual(practice.incoming, "明天去看展吗？")
+        XCTAssertEqual(practice.peer, first.id)
+        XCTAssertEqual(practice.state, "editing")
+        XCTAssertNil(practice.deadline)
+        XCTAssertFalse(model.startContactPractice(first.id, incoming: "还想试一条"))
+        XCTAssertEqual(cicada.cards.first, other)
+        XCTAssertTrue(cicada.canSendManually(practice))
+        XCTAssertFalse(cicada.canSendManually(other))
+        let sent = await cicada.submitEdit(cardID: practice.id, messages: ["几点有空", "我看看安排"])
+        XCTAssertTrue(sent)
+        XCTAssertEqual(model.thread(first.id).suffix(2).map(\.text), ["几点有空", "我看看安排"])
+        XCTAssertFalse(model.running)
+        XCTAssertEqual(cicada.cards.first, other)
+    }
+
+    @MainActor
     func testResetTouchesOnlyThisAppsDemoAndCreatesFreshSampleIDs() async throws {
         let defaults = isolatedDefaults()
         defaults.set("保留其他应用设置", forKey: "unrelated.setting")

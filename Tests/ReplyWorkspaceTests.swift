@@ -3,6 +3,19 @@ import XCTest
 @testable import ZhiliaoMobile
 
 final class ReplyWorkspaceTests: XCTestCase {
+    func testReplyDraftPreviewUsesTheSameNormalizedSegmentsAsSubmission() throws {
+        let preview = ReplyDraft(text: "  第一句\r\n\n 第二句  \n 第三句")
+        XCTAssertNil(preview.issue)
+        XCTAssertEqual(preview.messages, ["第一句", "第二句", "第三句"])
+        XCTAssertEqual(ReplyDraft.normalized(preview.messages), preview.messages)
+        for invalid in [" ", "一\n二\n三\n四", "重复\n重复 ", "一\0二",
+                        String(repeating: "你", count: 2001)] {
+            let draft = ReplyDraft(text: invalid)
+            XCTAssertNotNil(draft.issue)
+            XCTAssertNil(ReplyDraft.normalized(draft.messages))
+        }
+    }
+
     private func defaults() -> UserDefaults {
         let suite = "cn.zhiliao.public.preview.tests.drafts." + UUID().uuidString
         let value = UserDefaults(suiteName: suite)!

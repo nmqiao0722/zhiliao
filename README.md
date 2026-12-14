@@ -28,6 +28,11 @@
 
 Zhiliao is a native macOS reply workspace with a floating cicada companion. The public demo uses synthetic conversations and does not access WeChat or send messages. Real WeChat integration remains experimental and requires a running Mac, local configuration, and explicit permissions.
 
+## v0.8 · 自定义练习与分条预览
+
+- 从联系人打开「练习回复」，可以用示例，也可以写自己的模拟来信。练习可在演示暂停时手动提交。
+- 编辑回复时可展开查看实际会拆成几条。超过三条、重复或超长时会在编辑框旁提醒。
+
 ## v0.7 · Mac 本机测试版与发送确认
 
 - Mac 本机测试版和公开离线预览使用同一份界面与回复逻辑，可分别构建和打开。[本机测试版构建方法](docs/development.md#构建-mac-本机测试版)

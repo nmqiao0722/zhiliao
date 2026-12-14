@@ -9,7 +9,7 @@ fi
 case "${1:-}" in
   "")
     app_name="智了 Preview"
-    bundle_id="${ZHILIAO_PREVIEW_BUNDLE_ID:-com.zhiliao.preview.v07}"
+    bundle_id="${ZHILIAO_PREVIEW_BUNDLE_ID:-com.zhiliao.preview.v08}"
     ;;
   --mac-test)
     if [[ "${RUNTIME_APP:-}" != /* ]]; then
@@ -17,7 +17,7 @@ case "${1:-}" in
       exit 1
     fi
     app_name="智了·本机测试版"
-    bundle_id="com.zhiliao.mactest.v07"
+    bundle_id="com.zhiliao.mactest.v08"
     ;;
   *)
     echo 'Usage: tools/build.sh [--mac-test]' >&2
@@ -51,8 +51,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundleExecutable</key><string>ZhiliaoPreview</string>
 <key>CFBundleName</key><string>$app_name</string>
 <key>CFBundleDisplayName</key><string>$app_name</string>
-<key>CFBundleShortVersionString</key><string>0.7.0</string>
-<key>CFBundleVersion</key><string>10</string>
+<key>CFBundleShortVersionString</key><string>0.8.0</string>
+<key>CFBundleVersion</key><string>11</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>

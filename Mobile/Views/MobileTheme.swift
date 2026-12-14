@@ -31,7 +31,7 @@ struct MobileAvatar: View {
 struct MobilePetView: View {
     @EnvironmentObject private var cicada: CicadaModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage("mobile.v07.quiet-motion") private var quietMotion = false
+    @AppStorage("mobile.v08.quiet-motion") private var quietMotion = false
     var size: CGFloat = 156
     var body: some View {
         TimelineView(.animation(minimumInterval: reduceMotion ? 1 : 1 / 12, paused: reduceMotion || quietMotion || ProcessInfo.processInfo.arguments.contains("--ui-testing"))) { context in

@@ -162,7 +162,7 @@ struct MobileReviewCard: View {
                 } label: {
                     Text(sendTitle).frame(minWidth: 44, minHeight: 44)
                 }.buttonStyle(.plain).foregroundStyle(MobileTheme.gold)
-                    .disabled(!cicada.running || !card.isActionable || cicada.isBusy(for: card.id))
+                    .disabled(!cicada.canSendManually(card) || cicada.isBusy(for: card.id))
                     .accessibilityLabel("\(sendTitle)：\(title)，\(candidate.messages.joined(separator: "，"))")
                     .accessibilityIdentifier("review-candidate-" + candidate.id)
             }
@@ -238,6 +238,7 @@ struct MobileReplyEditor: View {
         return draftRevisions.revisions[card.id] != card.revision
     }
     var body: some View {
+        let draft = ReplyDraft(text: workspace.editText)
         NavigationStack {
             Group {
             if let card {
@@ -251,6 +252,7 @@ struct MobileReplyEditor: View {
                         })).font(.body).focused($focused).frame(minHeight: 220)
                             .padding(10).background(MobileTheme.surface, in: RoundedRectangle(cornerRadius: 16))
                             .accessibilityIdentifier("reply-editor").disabled(cicada.isBusy(for: card.id))
+                        draftPreview(draft)
                         DisclosureGroup("回看本条候选") {
                             VStack(alignment: .leading, spacing: 16) {
                                 ForEach(Array(card.candidates.enumerated()), id: \.element.id) { index, candidate in
@@ -268,19 +270,19 @@ struct MobileReplyEditor: View {
                                 .font(.subheadline).disabled(cicada.isBusy(for: card.id))
                                 .accessibilityIdentifier("reply-undo-restore")
                         }
-                        Text("每行一条，最多 3 条。离开编辑页会保留接手状态，重新开始运行也不会替你发送。")
-                            .font(.caption).foregroundStyle(MobileTheme.muted)
                         if changed {
                             Text("这条候选版本已变化。你的草稿仍保留，请先核对当前来信与候选。").font(.callout).foregroundStyle(.orange)
                             Button("保留草稿，以当前候选版本为基准") {
                                 draftRevisions.capture(cardID: card.id, revision: card.revision)
                             }.font(.subheadline).accessibilityIdentifier("reply-rebase")
                         }
-                        Button("确认此回复") { submit(card) }
+                        Button("确认此回复") { submit(card, draft: draft) }
                             .buttonStyle(.borderedProminent).foregroundStyle(.black)
-                            .disabled(cannotSubmit(card))
+                            .disabled(cannotSubmit(card, draft: draft))
                             .accessibilityIdentifier("reply-submit")
-                        if !cicada.running { Text("回复已暂停。恢复运行后可以确认回复。").font(.caption).foregroundStyle(MobileTheme.muted) }
+                        if !cicada.canSendManually(card) && !cicada.running {
+                            Text("回复已暂停。恢复运行后可以确认回复。").font(.caption).foregroundStyle(MobileTheme.muted)
+                        }
                     }.padding(22).mobilePage()
                 }.scrollDismissesKeyboard(.interactively)
                     .navigationTitle("接手回复").navigationBarTitleDisplayMode(.inline)
@@ -291,7 +293,7 @@ struct MobileReplyEditor: View {
                 ToolbarItem(placement: .cancellationAction) { Button("保留并关闭") { workspace.cancelPendingEditingRequest(); workspace.editingID = nil }.accessibilityIdentifier("reply-close") }
                 ToolbarItem(placement: .confirmationAction) {
                     if let card {
-                        Button("确认回复") { submit(card) }.disabled(cannotSubmit(card))
+                        Button("确认回复") { submit(card, draft: draft) }.disabled(cannotSubmit(card, draft: draft))
                             .accessibilityIdentifier("reply-submit-top")
                     }
                 }
@@ -303,16 +305,36 @@ struct MobileReplyEditor: View {
         }
         .background(MobileTheme.background)
     }
-    private func cannotSubmit(_ card: CicadaCard) -> Bool {
-        !cicada.running || cicada.isBusy(for: card.id) || changed || card.state != "editing"
-            || mobileMessageLines(workspace.editText).isEmpty
+    @ViewBuilder
+    private func draftPreview(_ draft: ReplyDraft) -> some View {
+        if let issue = draft.issue {
+            Text(issue).font(.caption).foregroundStyle(.orange)
+                .accessibilityIdentifier("reply-draft-issue")
+        } else {
+            DisclosureGroup("分条预览 · \(draft.messages.count) 条") {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(draft.messages.enumerated()), id: \.offset) { index, message in
+                        HStack(alignment: .top, spacing: 10) {
+                            Text("\(index + 1).").monospacedDigit().foregroundStyle(MobileTheme.muted)
+                            Text(message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        }
+                    }
+                }.font(.subheadline).padding(.top, 10)
+            }.accessibilityIdentifier("reply-draft-preview")
+            Text("每行是一条消息，空行会忽略。").font(.caption).foregroundStyle(MobileTheme.muted)
+        }
     }
-    private func submit(_ card: CicadaCard) {
-        guard !cannotSubmit(card) else { return }
+
+    private func cannotSubmit(_ card: CicadaCard, draft: ReplyDraft) -> Bool {
+        !cicada.canSendManually(card) || cicada.isBusy(for: card.id) || changed || card.state != "editing"
+            || draft.issue != nil
+    }
+    private func submit(_ card: CicadaCard, draft: ReplyDraft) {
+        guard !cannotSubmit(card, draft: draft) else { return }
         let submittedID = card.id
         let submittedRevision = card.revision
         let submittedText = workspace.editText
-        let submittedMessages = mobileMessageLines(submittedText)
+        let submittedMessages = draft.messages
         Task { @MainActor in
             guard workspace.editingID == submittedID, workspace.editText == submittedText,
                   draftRevisions.revisions[submittedID] == submittedRevision,

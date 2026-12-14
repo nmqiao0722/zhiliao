@@ -15,6 +15,7 @@ struct CicadaCard: Codable, Equatable, Identifiable, Sendable {
     var deadline: TimeInterval?
     var chosenMessages: [String]
     var error: String
+    var isolatedPractice: Bool? = nil
     var isActionable: Bool { ["ready", "editing"].contains(state) }
     var isPending: Bool { ["ready", "editing", "paused", "submitting"].contains(state) }
     var title: String { contactName }
@@ -39,6 +40,7 @@ struct CicadaCard: Codable, Equatable, Identifiable, Sendable {
     }
     enum CodingKeys: String, CodingKey {
         case id, peer, incoming, candidates, state, revision, deadline, error
+        case isolatedPractice = "isolated_practice"
         case contactName = "contact_name", selectedID = "selected_id", chosenMessages = "chosen_messages"
     }
 }
@@ -210,16 +212,21 @@ final class CicadaModel: ObservableObject {
     }
 
     /// Preset generation is deterministic and is never called a DeepSeek result.
-    func receiveDemo(peer: String, name: String, incoming: String, holdForPractice: Bool = false) {
-        guard isDemo, running, people.contains(where: { $0.id == peer && $0.isSelected }), !incoming.isEmpty else { return }
+    @discardableResult
+    func receiveDemo(peer: String, name: String, incoming: String, holdForPractice: Bool = false,
+                     isolatedPractice: Bool = false) -> Bool {
+        guard isDemo, running || isolatedPractice,
+              people.contains(where: { $0.id == peer && $0.isSelected }), !incoming.isEmpty else { return false }
+        let held = holdForPractice || isolatedPractice
+        let occupied = cards.contains { $0.peer == peer && $0.isPending }
+        guard !held || !occupied else { return false }
         let candidates = demoCandidates(peer: peer, incoming: incoming)
-        let occupied = cards.contains { $0.peer == peer && ["ready", "editing", "paused", "submitting"].contains($0.state) }
-        guard !holdForPractice || !occupied else { return }
-        let state = holdForPractice ? "editing" : (occupied ? "paused" : "ready")
+        let state = held ? "editing" : (occupied ? "paused" : "ready")
         cards.append(CicadaCard(id: UUID().uuidString, peer: peer, contactName: name, incoming: incoming,
                                 candidates: candidates, selectedID: candidates[0].id,
                                 state: state, revision: 1,
-                                deadline: state == "ready" ? now() + 3 : nil, chosenMessages: [], error: ""))
+                                deadline: state == "ready" ? now() + 3 : nil, chosenMessages: [], error: "",
+                                isolatedPractice: isolatedPractice ? true : nil))
         if cards.count > 200 {
             let protected = Set(feedback.map(\.id))
             let recent = Set(cards.filter { ["sent", "cancelled", "error"].contains($0.state) }.suffix(100).map(\.id))
@@ -228,6 +235,11 @@ final class CicadaModel: ObservableObject {
             cards = Array(completed) + pending
         }
         persist(); ensureTimer()
+        return true
+    }
+
+    func canSendManually(_ card: CicadaCard) -> Bool {
+        card.isActionable && (running || (isDemo && card.state == "editing" && card.isolatedPractice == true))
     }
 
     func secondsRemaining(for card: CicadaCard) -> Int {
@@ -253,13 +265,13 @@ final class CicadaModel: ObservableObject {
     }
 
     func choose(cardID: String, candidateID: String, expectedRevision: Int? = nil) async {
-        guard let card = current(cardID), card.isActionable else { return }
+        guard let card = current(cardID), canSendManually(card) else { return }
         guard expectedRevision == nil || card.revision == expectedRevision else {
             notice = "这版候选已更新，请先核对现在显示的回复。"
             return
         }
         if isDemo {
-            guard running, let candidate = card.candidates.first(where: { $0.id == candidateID }) else { return }
+            guard let candidate = card.candidates.first(where: { $0.id == candidateID }) else { return }
             if card.state == "ready", (card.deadline ?? 0) <= now() { tick(); notice = "默认回复已经发送，请核对记录"; return }
             if let i = cards.firstIndex(where: { $0.id == cardID }) { cards[i].selectedID = candidateID }
             commitDemo(id: cardID, messages: candidate.messages)
@@ -280,7 +292,7 @@ final class CicadaModel: ObservableObject {
             notice = "请填写一至三条完整消息，每条不超过 2000 字"; return false
         }
         if !isDemo { return await decide(card, action: "edit", messages: clean) }
-        guard running else { notice = "演示已暂停，编辑稿可以继续保留"; return false }
+        guard canSendManually(card) else { notice = "演示已暂停，编辑稿可以继续保留"; return false }
         commitDemo(id: cardID, messages: clean); return true
     }
 
@@ -486,7 +498,7 @@ final class CicadaModel: ObservableObject {
 
     private func current(_ id: String) -> CicadaCard? { cards.first { $0.id == id } }
     private func commitDemo(id: String, messages: [String]) {
-        guard isDemo, running, let i = cards.firstIndex(where: { $0.id == id }), cards[i].isActionable,
+        guard isDemo, let i = cards.firstIndex(where: { $0.id == id }), canSendManually(cards[i]),
               people.contains(where: { $0.id == cards[i].peer && $0.isSelected }) else { return }
         cards[i].state = "sent"; cards[i].chosenMessages = messages; cards[i].deadline = nil; cards[i].revision += 1
         let peer = cards[i].peer; persist(); onDemoSend?(peer, messages); activateQueued(); persist()
@@ -521,10 +533,7 @@ final class CicadaModel: ObservableObject {
         if text.contains("叫") || text.contains("名字") { return "name" }; return text
     }
     private static func validMessages(_ rows: [String]) -> [String]? {
-        guard (1...3).contains(rows.count) else { return nil }
-        let clean = rows.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        guard clean.allSatisfy({ !$0.isEmpty && $0.count <= 2000 && !$0.unicodeScalars.contains(where: { $0.value < 32 && ![9, 10].contains($0.value) }) }), Set(clean).count == clean.count else { return nil }
-        return clean
+        ReplyDraft.normalized(rows)
     }
     private func ensureTimer() {
         guard automatic, isDemo, running, timer == nil else { return }
