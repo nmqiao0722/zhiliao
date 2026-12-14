@@ -172,6 +172,44 @@ final class AppModelTests: XCTestCase {
     }
 
     @MainActor
+    func testPracticeListRotatesAndSkipsBusyOrUnselectedContacts() async throws {
+        let defaults = isolatedDefaults()
+        var now: TimeInterval = 100
+        let cicada = CicadaModel(defaults: defaults, now: { now }, automatic: false)
+        let model = AppModel(defaults: defaults, tokenStore: MemoryTokenStore(), cicada: cicada)
+        let people = model.contacts.filter(\.isSelected)
+        let first = try XCTUnwrap(people.first)
+        let second = try XCTUnwrap(people.dropFirst().first)
+        XCTAssertTrue(model.startContactPractice(first.id, incoming: "周末去看展吗"))
+        let firstID = try XCTUnwrap(cicada.cards.last?.id)
+        let firstDone = await cicada.submitEdit(cardID: firstID, messages: ["周日下午可以"])
+        XCTAssertTrue(firstDone)
+        XCTAssertTrue(model.setPracticeSaved(firstID, saved: true))
+        now = 101
+        XCTAssertTrue(model.startContactPractice(second.id, incoming: "这书适合路上读吗"))
+        let secondID = try XCTUnwrap(cicada.cards.last?.id)
+        let secondDone = await cicada.submitEdit(cardID: secondID, messages: ["适合，章节都挺短"])
+        XCTAssertTrue(secondDone)
+        XCTAssertTrue(model.setPracticeSaved(secondID, saved: true))
+        let saved = ReplyQueue.rows(cards: cicada.cards, scope: .practice)
+        XCTAssertEqual(saved.map(\.id), [secondID, firstID])
+        XCTAssertEqual(ReplyQueue.rows(cards: cicada.cards, scope: .practice, search: "下午").map(\.id), [firstID])
+        XCTAssertFalse(ReplyQueueScope.available(inDemo: false).contains(.practice))
+        let source = try XCTUnwrap(model.nextSavedPractice(from: saved))
+        XCTAssertEqual(source.id, firstID)
+        now = 102
+        let replay = try XCTUnwrap(model.replayDemoReply(source.id, expectedRevision: source.revision))
+        XCTAssertEqual(model.nextSavedPractice(from: ReplyQueue.rows(cards: cicada.cards, scope: .practice))?.id, secondID)
+        await cicada.cancel(cardID: replay.id)
+        XCTAssertEqual(model.nextSavedPractice(from: ReplyQueue.rows(cards: cicada.cards, scope: .practice))?.id, secondID)
+        model.setSelected(second.id, false)
+        XCTAssertEqual(model.nextSavedPractice(from: ReplyQueue.rows(cards: cicada.cards, scope: .practice))?.id, firstID)
+        XCTAssertTrue(model.setPracticeSaved(secondID, saved: false))
+        XCTAssertTrue(ReplyQueue.rows(cards: cicada.cards, scope: .history).contains { $0.id == secondID })
+        XCTAssertFalse(model.running)
+    }
+
+    @MainActor
     func testResetTouchesOnlyThisAppsDemoAndCreatesFreshSampleIDs() async throws {
         let defaults = isolatedDefaults()
         defaults.set("保留其他应用设置", forKey: "unrelated.setting")

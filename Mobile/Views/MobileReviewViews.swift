@@ -5,17 +5,19 @@ struct MobileReviewView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var cicada: CicadaModel
     @EnvironmentObject private var workspace: ReplyWorkspace
+    @EnvironmentObject private var draftRevisions: MobileDraftRevisions
     var peer: String? = nil
     @State private var scope = ReplyQueueScope.pending
     @State private var search = ""
     @State private var showsAllContacts = false
     private var currentPeer: String? { showsAllContacts ? nil : peer }
+    private var visibleScope: ReplyQueueScope { !model.demoVisible && scope == .practice ? .pending : scope }
     private var peerName: String? {
         guard let currentPeer else { return nil }
         return model.contact(currentPeer)?.name ?? cicada.cards.first { $0.peer == currentPeer }?.contactName ?? "联系人"
     }
     private var rows: [CicadaCard] {
-        ReplyQueue.rows(cards: cicada.cards, scope: scope, search: search, peer: currentPeer,
+        ReplyQueue.rows(cards: cicada.cards, scope: visibleScope, search: search, peer: currentPeer,
                         editDrafts: workspace.editDrafts)
     }
     var body: some View {
@@ -36,7 +38,7 @@ struct MobileReviewView: View {
                 }
                 Text(cicada.modeLabel).font(.caption).foregroundStyle(MobileTheme.muted)
                 Picker("查看范围", selection: $scope) {
-                    ForEach(ReplyQueueScope.allCases) { item in
+                    ForEach(ReplyQueueScope.available(inDemo: model.demoVisible)) { item in
                         Text(item.title).tag(item)
                     }
                 }.pickerStyle(.segmented).accessibilityIdentifier("reply-queue-scope")
@@ -53,6 +55,16 @@ struct MobileReviewView: View {
                 TextField("搜索联系人、来信或回复", text: $search)
                     .textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier("reply-queue-search")
+                if visibleScope == .practice, !rows.isEmpty {
+                    Button {
+                        if let source = model.nextSavedPractice(from: rows) { replay(source) }
+                    } label: {
+                        Label("练下一条", systemImage: "arrow.right.circle")
+                            .font(.subheadline).frame(minHeight: 44)
+                    }
+                    .disabled(model.isBusy || model.nextSavedPractice(from: rows) == nil)
+                    .accessibilityIdentifier("practice-next")
+                }
                 if model.isDemo && model.running && currentPeer == nil && scope == .pending {
                     Button {
                         guard model.isDemo && !model.isBusy && model.selectedCount > 0 else { return }
@@ -64,24 +76,55 @@ struct MobileReviewView: View {
                         .accessibilityIdentifier("review-demo-pair")
                 }
                 if rows.isEmpty {
-                    ContentUnavailableView(emptyTitle, systemImage: "tray")
+                    ContentUnavailableView(emptyTitle, systemImage: visibleScope == .practice ? "bookmark" : "tray",
+                                           description: practiceEmptyDescription)
                         .frame(minHeight: 250)
                 }
-                ForEach(rows) { card in MobileReviewCard(card: card) }
+                ForEach(rows) { card in
+                    MobileReviewCard(card: card, onOpenEditor: openEditor, onReplay: replay)
+                }
             }.padding(22).mobilePage()
         }
         .navigationTitle("待回复").navigationBarTitleDisplayMode(.inline)
         .background(MobileTheme.background)
         .refreshable { await model.refreshCloud(); await cicada.refresh() }
+        .onChange(of: model.demoVisible) { _, isDemo in
+            if !isDemo, scope == .practice { scope = .pending }
+        }
     }
 
     private var emptyTitle: String {
         if !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "没有匹配的回复" }
-        switch scope {
+        switch visibleScope {
         case .pending: return "暂时没有待处理回复"
         case .history: return "暂无回复历史"
         case .failed: return "暂无失败回复"
+        case .practice: return "练习清单为空"
         }
+    }
+
+    private var practiceEmptyDescription: Text? {
+        guard visibleScope == .practice, search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return Text("在「历史」的模拟回复中点「加入练习清单」。")
+    }
+
+    private func replay(_ source: CicadaCard) {
+        guard let practice = model.replayDemoReply(source.id, expectedRevision: source.revision) else { return }
+        workspace.cancelPendingEditingRequest()
+        openEditor(practice)
+    }
+
+    private func openEditor(_ current: CicadaCard) {
+        let savedDraft = workspace.editDrafts[current.id]
+        if savedDraft == nil { draftRevisions.capture(cardID: current.id, revision: current.revision) }
+        else if draftRevisions.revisions[current.id] == nil {
+            // An older draft without version metadata requires explicit review.
+            draftRevisions.capture(cardID: current.id, revision: 0)
+        }
+        workspace.editText = savedDraft ?? (current.chosenMessages.isEmpty
+            ? current.candidates.first(where: { $0.id == current.selectedID })?.messages ?? []
+            : current.chosenMessages).joined(separator: "\n")
+        workspace.editingID = current.id
     }
 }
 
@@ -89,9 +132,10 @@ struct MobileReviewCard: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var cicada: CicadaModel
     @EnvironmentObject private var workspace: ReplyWorkspace
-    @EnvironmentObject private var draftRevisions: MobileDraftRevisions
     @State private var copiedRecordText: String? = nil
     let card: CicadaCard
+    let onOpenEditor: (CicadaCard) -> Void
+    let onReplay: (CicadaCard) -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top) {
@@ -146,10 +190,19 @@ struct MobileReviewCard: View {
                         .font(.subheadline).accessibilityIdentifier("review-feedback-" + card.id)
                 }
                 if model.canReplayDemoReply(card) {
-                    Button { replay() } label: {
+                    Button { onReplay(card) } label: {
                         Label("再练这条", systemImage: "arrow.counterclockwise")
                             .font(.subheadline).frame(minHeight: 44)
                     }.accessibilityIdentifier("review-replay-" + card.id)
+                }
+                if model.canSavePracticeReply(card) {
+                    Button {
+                        _ = model.setPracticeSaved(card.id, saved: !card.isSavedForPractice)
+                    } label: {
+                        Label(card.isSavedForPractice ? "移出练习清单" : "加入练习清单",
+                              systemImage: card.isSavedForPractice ? "bookmark.fill" : "bookmark")
+                            .font(.subheadline).frame(minHeight: 44)
+                    }.disabled(model.isBusy).accessibilityIdentifier("practice-bookmark-" + card.id)
                 }
             }
         }.mobileSurface().accessibilityElement(children: .contain)
@@ -214,28 +267,10 @@ struct MobileReviewCard: View {
             let held = current.state == "editing" ? true : await cicada.beginEditing(cardID: current.id)
             guard held, workspace.ownsEditingRequest(request),
                   let latest = cicada.cards.first(where: { $0.id == current.id && $0.state == "editing" }) else { return }
-            openEditor(latest)
+            onOpenEditor(latest)
         }
     }
 
-    private func replay() {
-        guard let practice = model.replayDemoReply(card.id, expectedRevision: card.revision) else { return }
-        workspace.cancelPendingEditingRequest()
-        openEditor(practice)
-    }
-
-    private func openEditor(_ current: CicadaCard) {
-        let savedDraft = workspace.editDrafts[current.id]
-        if savedDraft == nil { draftRevisions.capture(cardID: current.id, revision: current.revision) }
-        else if draftRevisions.revisions[current.id] == nil {
-            // An older draft without version metadata requires explicit review.
-            draftRevisions.capture(cardID: current.id, revision: 0)
-        }
-        workspace.editText = savedDraft ?? (current.chosenMessages.isEmpty
-            ? current.candidates.first(where: { $0.id == current.selectedID })?.messages ?? []
-            : current.chosenMessages).joined(separator: "\n")
-        workspace.editingID = current.id
-    }
     private func openFeedback() {
         workspace.openFeedback(id: card.id, cards: cicada.cards, feedback: cicada.feedback)
     }

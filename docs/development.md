@@ -12,7 +12,7 @@ make demo
 
 它会构建并打开 `dist/智了 Preview.app`。首次打开有四步新手指引，最后点“开始练习”进入待回复；新练习卡已接手且没有倒计时，等你明确确认。跳过后也可在首页点“体验两人来信”，体验约三秒默认提交的普通候选。演示使用固定的虚构消息，不会向微信发送内容。详细操作见[一步一步使用教程](getting-started.md)。
 
-`make build` 只构建应用。v0.9 Mac 预览使用应用标识 `com.zhiliao.preview.v09`，移动端使用 `com.zhiliao.mobile.preview.v09`，两端令牌服务为各自标识后加 `.control`。
+`make build` 只构建应用。v0.10 Mac 预览使用应用标识 `com.zhiliao.preview.v010`，移动端使用 `com.zhiliao.mobile.preview.v010`，两端令牌服务为各自标识后加 `.control`。
 
 新手指引完成或跳过后不再自动出现；Mac 左下角“使用指引”和应用菜单中的“新手指引”可重新查看。查看指引、跳过和打开设置都不会启动回复、建立连接或申请权限。指引显示期间暂时收起桌宠和回复气泡，关闭后按原显示偏好恢复桌宠。
 
@@ -36,7 +36,7 @@ ZHILIAO_PREVIEW_BUNDLE_ID=com.zhiliao.preview.test make build
 make mac-test RUNTIME_APP="/path/to/智了·一体版.app"
 ```
 
-产物位于 `dist/智了·本机测试版.app`，应用标识是 `com.zhiliao.mactest.v09`。构建复用已签名的便携 Python 和 SQLCipher，打包当前目录中的连接源码，单独编译发送组件并校验签名。账号、授权过的 Python 环境、密钥、数据库和旧版运行状态留在各自的本机位置。
+产物位于 `dist/智了·本机测试版.app`，应用标识是 `com.zhiliao.mactest.v010`。构建复用已签名的便携 Python 和 SQLCipher，打包当前目录中的连接源码，单独编译发送组件并校验签名。账号、授权过的 Python 环境、密钥、数据库和旧版运行状态留在各自的本机位置。
 
 本机测试版默认以离线演示打开。可在「设置 → 本机微信」检查组件。建立真实连接需要此版本可用的本地账号配置、模型设置与系统授权。收发检测只向文件传输助手发校验码。界面收到同一账号的回执后显示通过，只读到启动状态或退出结果时仍待核对。
 

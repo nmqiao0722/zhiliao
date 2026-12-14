@@ -153,7 +153,8 @@ struct DesktopReplyView: View {
 
     private var replyRows: [CicadaCard] {
         if embedded {
-            return ReplyQueue.rows(cards: model.cards, scope: replyScope.wrappedValue,
+            let scope = replyScope.wrappedValue == .practice && !app.demoVisible ? .pending : replyScope.wrappedValue
+            return ReplyQueue.rows(cards: model.cards, scope: scope,
                                    search: replySearch.wrappedValue, peer: replyPeerID.wrappedValue,
                                    editDrafts: workspace.editDrafts)
         }
@@ -246,8 +247,10 @@ struct DesktopReplyView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             if let initialSection { section = initialSection }
+            reconcilePracticeScope()
             workspace.reconcile(cards: model.cards, feedback: model.feedback)
         }
+        .onChange(of: app.demoVisible) { _, _ in reconcilePracticeScope() }
         .onChange(of: initialSection) { _, value in if let value { section = value } }
         .onChange(of: model.cards) { _, cards in
             workspace.reconcile(cards: cards, feedback: model.feedback)
@@ -259,8 +262,8 @@ struct DesktopReplyView: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 12) {
                 Picker("查看范围", selection: replyScope) {
-                    ForEach(ReplyQueueScope.allCases) { scope in Text(scope.title).tag(scope) }
-                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 225)
+                    ForEach(ReplyQueueScope.available(inDemo: app.demoVisible)) { scope in Text(scope.title).tag(scope) }
+                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: app.demoVisible ? 330 : 225)
                     .accessibilityIdentifier("reply-queue-scope")
                 HStack(spacing: 7) {
                     Image(systemName: "magnifyingglass").foregroundStyle(PetTheme.muted)
@@ -284,6 +287,16 @@ struct DesktopReplyView: View {
                 }.font(.caption).foregroundStyle(PetTheme.gold).padding(.horizontal, 9).padding(.vertical, 5)
                     .background(PetTheme.gold.opacity(0.12), in: Capsule())
             }
+            if app.demoVisible && replyScope.wrappedValue == .practice {
+                Button {
+                    if let source = app.nextSavedPractice(from: replyRows) { replayPractice(source) }
+                } label: {
+                    Label("练下一条", systemImage: "play.circle")
+                }
+                .buttonStyle(.bordered)
+                .disabled(app.isBusy || app.nextSavedPractice(from: replyRows) == nil)
+                .accessibilityIdentifier("practice-next")
+            }
         }
     }
 
@@ -292,6 +305,10 @@ struct DesktopReplyView: View {
             Text(emptyQueueTitle).font(.title3.weight(.medium))
             if app.demoVisible && replyScope.wrappedValue == .pending && !hasQueueFilter {
                 Text("点「两人来信」可以加入模拟消息。")
+                    .font(.caption).foregroundStyle(PetTheme.muted)
+            }
+            if app.demoVisible && replyScope.wrappedValue == .practice && !hasQueueFilter {
+                Text("在「历史」里把值得再练的模拟回复加入清单。")
                     .font(.caption).foregroundStyle(PetTheme.muted)
             }
         }.padding(.vertical, 14)
@@ -307,7 +324,12 @@ struct DesktopReplyView: View {
         case .pending: return "暂无待回复"
         case .history: return "暂无回复历史"
         case .failed: return "暂无失败回复"
+        case .practice: return "练习清单为空"
         }
+    }
+
+    private func reconcilePracticeScope() {
+        if !app.demoVisible && replyScope.wrappedValue == .practice { replyScope.wrappedValue = .pending }
     }
 
     private func clearQueueFilters() {
@@ -369,20 +391,29 @@ struct DesktopReplyView: View {
                             selectSection(1); requestEditingFocus()
                         }.accessibilityIdentifier("feedback-\(card.id)")
                         if app.canReplayDemoReply(card) {
-                            Button("再练这条") {
-                                guard let replay = app.replayDemoReply(card.id, expectedRevision: card.revision) else { return }
-                                if embedded {
-                                    replyScope.wrappedValue = .pending
-                                    replySearch.wrappedValue = ""
-                                }
-                                beginEdit(replay)
-                            }.disabled(app.isBusy)
+                            Button("再练这条") { replayPractice(card) }
+                                .disabled(app.isBusy)
                                 .accessibilityIdentifier("practice-replay-\(card.id)")
+                        }
+                        if app.canSavePracticeReply(card) {
+                            Button(card.isSavedForPractice ? "移出练习清单" : "加入练习清单") {
+                                _ = app.setPracticeSaved(card.id, saved: !card.isSavedForPractice)
+                            }.disabled(app.isBusy)
+                                .accessibilityIdentifier("practice-bookmark-\(card.id)")
                         }
                     }.font(.caption).foregroundStyle(PetTheme.gold)
                 }
             }
         }.padding(12).background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 15))
+    }
+
+    private func replayPractice(_ card: CicadaCard) {
+        guard let replay = app.replayDemoReply(card.id, expectedRevision: card.revision) else { return }
+        if embedded && replyScope.wrappedValue != .practice {
+            replyScope.wrappedValue = .pending
+            replySearch.wrappedValue = ""
+        }
+        beginEdit(replay)
     }
 
     private func candidateView(_ candidate: CicadaCandidate, for card: CicadaCard, index: Int) -> some View {

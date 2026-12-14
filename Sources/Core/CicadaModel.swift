@@ -3,6 +3,11 @@ import Combine
 
 struct CicadaCandidate: Codable, Equatable, Identifiable, Sendable { var id: String; var messages: [String] }
 
+struct SavedPractice: Codable, Equatable, Sendable {
+    let addedAt: TimeInterval
+    var lastStartedAt: TimeInterval? = nil
+}
+
 struct CicadaCard: Codable, Equatable, Identifiable, Sendable {
     var id: String
     var peer: String
@@ -17,6 +22,8 @@ struct CicadaCard: Codable, Equatable, Identifiable, Sendable {
     var error: String
     var isolatedPractice: Bool? = nil
     var previousPracticeReply: [String]? = nil
+    var savedPractice: SavedPractice? = nil
+    var isSavedForPractice: Bool { state == "sent" && savedPractice != nil }
     var isActionable: Bool { ["ready", "editing"].contains(state) }
     var isPending: Bool { ["ready", "editing", "paused", "submitting"].contains(state) }
     var title: String { contactName }
@@ -43,6 +50,7 @@ struct CicadaCard: Codable, Equatable, Identifiable, Sendable {
         case id, peer, incoming, candidates, state, revision, deadline, error
         case isolatedPractice = "isolated_practice"
         case previousPracticeReply = "previous_practice_reply"
+        case savedPractice = "saved_practice"
         case contactName = "contact_name", selectedID = "selected_id", chosenMessages = "chosen_messages"
     }
 }
@@ -232,7 +240,7 @@ final class CicadaModel: ObservableObject {
                               previousPracticeReply: isolatedPractice ? previousPracticeReply.flatMap(ReplyDraft.normalized) : nil)
         cards.append(card)
         if cards.count > 200 {
-            let protected = Set(feedback.map(\.id))
+            let protected = Set(feedback.map(\.id)).union(cards.lazy.filter(\.isSavedForPractice).map(\.id))
             let recent = Set(cards.filter { ["sent", "cancelled", "error"].contains($0.state) }.suffix(100).map(\.id))
             let completed = cards.filter { ["sent", "cancelled", "error"].contains($0.state) && (protected.contains($0.id) || recent.contains($0.id)) }
             let pending = cards.filter { !["sent", "cancelled", "error"].contains($0.state) }
@@ -240,6 +248,21 @@ final class CicadaModel: ObservableObject {
         }
         persist(); ensureTimer()
         return card
+    }
+
+    func setPracticeSaved(_ id: String, saved: Bool) -> Bool {
+        guard isDemo, let index = cards.firstIndex(where: { $0.id == id && $0.state == "sent" }) else { return false }
+        guard cards[index].isSavedForPractice != saved else { return true }
+        if saved && cards.lazy.filter(\.isSavedForPractice).count >= 100 { return false }
+        cards[index].savedPractice = saved ? SavedPractice(addedAt: now()) : nil
+        persist()
+        return true
+    }
+
+    func recordSavedPracticeStart(_ id: String) {
+        guard isDemo, let index = cards.firstIndex(where: { $0.id == id && $0.isSavedForPractice }) else { return }
+        cards[index].savedPractice?.lastStartedAt = now()
+        persist()
     }
 
     func canSendManually(_ card: CicadaCard) -> Bool {
@@ -559,7 +582,7 @@ final class CicadaModel: ObservableObject {
         cards = []; feedback = []
         guard let data = defaults.data(forKey: storageKey), let saved = try? JSONDecoder().decode(Stored.self, from: data) else { return }
         feedback = Array(saved.feedback.suffix(200))
-        let protected = Set(feedback.map(\.id))
+        let protected = Set(feedback.map(\.id)).union(saved.cards.lazy.filter(\.isSavedForPractice).map(\.id))
         let recent = Set(saved.cards.suffix(200).map(\.id))
         cards = saved.cards.filter { protected.contains($0.id) || recent.contains($0.id) }
         for i in cards.indices where !["sent", "cancelled", "error", "editing"].contains(cards[i].state) { cards[i].state = "cancelled"; cards[i].deadline = nil; cards[i].revision += 1 }

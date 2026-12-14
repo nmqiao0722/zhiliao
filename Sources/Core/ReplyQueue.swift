@@ -1,14 +1,19 @@
 import Foundation
 
 enum ReplyQueueScope: String, CaseIterable, Identifiable {
-    case pending, history, failed
+    case pending, history, failed, practice
     var id: String { rawValue }
     var title: String {
         switch self {
         case .pending: return "待处理"
         case .history: return "历史"
         case .failed: return "失败"
+        case .practice: return "练习清单"
         }
+    }
+
+    static func available(inDemo: Bool) -> [Self] {
+        inDemo ? allCases : allCases.filter { $0 != .practice }
     }
 }
 
@@ -23,12 +28,16 @@ enum ReplyQueue {
             case .pending: guard card.isPending else { return false }
             case .history: guard ["sent", "cancelled", "error"].contains(card.state) else { return false }
             case .failed: guard card.state == "error" else { return false }
+            case .practice: guard card.isSavedForPractice else { return false }
             }
             if query.isEmpty { return true }
             if ["cancelled", "error"].contains(card.state),
                editDrafts[card.id]?.localizedCaseInsensitiveContains(query) == true { return true }
             return ([card.contactName, card.incoming] + card.chosenMessages)
                 .contains { $0.localizedCaseInsensitiveContains(query) }
+        }
+        if scope == .practice {
+            return rows.sorted { ($0.savedPractice?.addedAt ?? 0) > ($1.savedPractice?.addedAt ?? 0) }
         }
         guard scope == .pending else { return rows }
         return rows.sorted { first, second in

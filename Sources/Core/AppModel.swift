@@ -193,10 +193,39 @@ final class AppModel: ObservableObject {
         return createPractice(for: person, incoming: text) != nil
     }
 
-    func canReplayDemoReply(_ card: CicadaCard) -> Bool {
-        demoVisible && card.state == "sent" && contact(card.peer)?.isSelected == true &&
+    func canSavePracticeReply(_ card: CicadaCard) -> Bool {
+        demoVisible && card.state == "sent" &&
         Self.isValidPracticeIncoming(card.incoming.trimmingCharacters(in: .whitespacesAndNewlines)) &&
         ReplyDraft.normalized(card.chosenMessages) != nil
+    }
+
+    func setPracticeSaved(_ cardID: String, saved: Bool) -> Bool {
+        guard !isBusy, let card = cicada.cards.first(where: { $0.id == cardID }), canSavePracticeReply(card) else {
+            return false
+        }
+        guard cicada.setPracticeSaved(cardID, saved: saved) else {
+            notice = "练习清单已存满 100 条，移出一条后可以继续添加。"
+            return false
+        }
+        notice = nil
+        return true
+    }
+
+    func canReplayDemoReply(_ card: CicadaCard) -> Bool {
+        canSavePracticeReply(card) && contact(card.peer)?.isSelected == true
+    }
+
+    func nextSavedPractice(from rows: [CicadaCard]) -> CicadaCard? {
+        guard demoVisible, !isBusy else { return nil }
+        let busyPeers = Set(cicada.cards.lazy.filter(\.isPending).map(\.peer))
+        return rows.filter {
+            $0.isSavedForPractice && !busyPeers.contains($0.peer) && canReplayDemoReply($0)
+        }.min { first, second in
+            guard let firstSave = first.savedPractice, let secondSave = second.savedPractice else { return false }
+            let firstTime = firstSave.lastStartedAt ?? -.infinity
+            let secondTime = secondSave.lastStartedAt ?? -.infinity
+            return firstTime == secondTime ? firstSave.addedAt < secondSave.addedAt : firstTime < secondTime
+        }
     }
 
     func replayDemoReply(_ cardID: String, expectedRevision: Int) -> CicadaCard? {
@@ -207,7 +236,10 @@ final class AppModel: ObservableObject {
             notice = "这位联系人还有一条待处理回复，处理后就可以用这句再练。"
             return nil
         }
-        return createPractice(for: person, incoming: source.incoming, previousReply: source.chosenMessages)
+        guard let replay = createPractice(for: person, incoming: source.incoming,
+                                          previousReply: source.chosenMessages) else { return nil }
+        cicada.recordSavedPracticeStart(source.id)
+        return replay
     }
 
     private static func isValidPracticeIncoming(_ text: String) -> Bool {

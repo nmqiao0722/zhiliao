@@ -486,6 +486,28 @@ final class CicadaModelTests: XCTestCase {
         XCTAssertEqual(sends, 1)
     }
 
+    @MainActor func testSavedPracticeSurvivesHistoryPruningAndRestart() async throws {
+        let (model, clock, defaults) = fixture()
+        let source = try XCTUnwrap(model.receiveDemo(peer: "p1", name: "小夏", incoming: "想留着练的来信"))
+        XCTAssertFalse(model.setPracticeSaved(source.id, saved: true))
+        await model.choose(cardID: source.id, candidateID: "c1")
+        XCTAssertTrue(model.setPracticeSaved(source.id, saved: true))
+        clock.time += 1
+        model.recordSavedPracticeStart(source.id)
+        for index in 0..<205 {
+            let card = try XCTUnwrap(model.receiveDemo(peer: "p2", name: "阿晴", incoming: "新的来信 \(index)"))
+            await model.choose(cardID: card.id, candidateID: "c1")
+        }
+        let restored = CicadaModel(defaults: defaults, now: { clock.time }, automatic: false)
+        let saved = try XCTUnwrap(ReplyQueue.rows(cards: restored.cards, scope: .practice).first)
+        XCTAssertEqual(saved.id, source.id)
+        XCTAssertEqual(saved.incoming, source.incoming)
+        XCTAssertEqual(saved.savedPractice?.lastStartedAt, clock.time)
+        XCTAssertTrue(restored.setPracticeSaved(source.id, saved: false))
+        XCTAssertTrue(ReplyQueue.rows(cards: restored.cards, scope: .practice).isEmpty)
+        XCTAssertNotNil(restored.cards.first { $0.id == source.id })
+    }
+
     @MainActor func testArchivedDemoExampleEditsFromPersistedOriginWithoutResending() async throws {
         let (_, clock, defaults) = fixture()
         let row = CicadaFeedback(id: "archived", peer: "p1", tag: "good", rewrite: ["旧的本人说法"], scope: "peer",
