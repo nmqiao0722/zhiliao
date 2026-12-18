@@ -1,3 +1,5 @@
+> **历史档案 V1–V5 · ARCHIVED**　以下原文仅供追溯，旧选题和执行计划已废止。原 Paper 01 方向由负责人否决。以 [V6 决策说明](phase6.md) 为准。
+
 # 智了 · Paper 01 第五阶段科研报告 V5.0
 
 2026-12-18 · Beyond Withdrawal: Understanding and Mitigating the Residual Influence of Outdated AI Suggestions in Human-AI Communication

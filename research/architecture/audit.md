@@ -1,3 +1,5 @@
+> **历史档案 V1–V5 · ARCHIVED**　以下原文仅供追溯，旧选题和执行计划已废止。原 Paper 01 方向由负责人否决。以 [V6 决策说明](../phase6.md) 为准。
+
 # v0.10 产品与实验可行性审计
 
 2026-12-14 · [固定提交](https://github.com/nmqiao0722/zhiliao/tree/fe303033a12234b532df9f3c8b82728994173d4f) · [249 个文件及摘要](inventory.md) · [验证方法](../results/README.md)

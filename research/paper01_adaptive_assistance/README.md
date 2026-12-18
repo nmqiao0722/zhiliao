@@ -1,3 +1,11 @@
+# Paper 01 · AWAITING_OWNER_DECISION
+
+2026-12-18 · [V6 选题比较](../phase6.md)。目录名仅为兼容历史引用。原课题 `REJECTED_BY_PROJECT_OWNER` · `ARCHIVED`。A 独立能力、B 个性化辅助、C 双方信任均未启动。不要沿用旧实验条件或预注册。
+
+---
+
+> **历史档案 V1–V5 · ARCHIVED**　以下原文仅供追溯，旧选题和执行计划已废止。原 Paper 01 方向由负责人否决。以 [V6 决策说明](../phase6.md) 为准。
+
 # Paper 01｜建议应该在何时失效？
 
 CHI 候选。参见[证据矩阵](../literature/p01.md)和[基线台架](../experiments/p01/README.md)。以下均未验证。所有实验均先使用虚构成年人交流，不外发，真人审批前只做软件检查。

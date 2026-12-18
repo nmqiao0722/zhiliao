@@ -1,3 +1,5 @@
+> **历史档案 V1–V5 · ARCHIVED**　以下原文仅供追溯，旧选题和执行计划已废止。原 Paper 01 方向由负责人否决。以 [V6 决策说明](../phase6.md) 为准。
+
 # Paper 01 A 专项反证检索 · 2026-12-14
 
 结合[第二阶段矩阵](p01.md)，追加检索 stale/obsolete suggestions、incoming messages while typing、smart reply、changing intent、context updates、asynchronous editing、mixed initiative、suggestion timing 和 interruption cost。检索出版页面、作者稿、arXiv 和交互原型，剔除泛产品博客。以下为定向查重，前三项按预印本摘要，非系统综述或专利自由实施意见。未把新增线索冒算为上一轮全文精读。

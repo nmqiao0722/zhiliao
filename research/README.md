@@ -1,3 +1,19 @@
+# 智了研究导航 · 2026-12-18
+
+**Paper 01 待选题** · [V6.0 重新论证报告](phase6.md) · [证据与反证](literature/v6.md) · [路线图](ROADMAP.md) · [决策记录](RESEARCH_LOG.md)
+
+长期使命是帮助成年人在真实关系中理解彼此、表达意愿、尊重边界，逐步形成无需工具也能独立沟通的能力。当前只做选题论证。V6 的 A/B/C 是候选问题，与历史实验条件编号无关。
+
+## 终止决定
+
+负责人否决旧 Paper 01。决定为 `REJECTED_BY_PROJECT_OWNER`，状态为 `ARCHIVED`。范围包括 AI Suggestion Expiration、Outdated AI Suggestions、Beyond Withdrawal、Post-adoption Intervention、Suggestion Retraction、Draft-aware Expiry Correction，以及同义的建议时效、失效检测、撤回与草稿错误残留。终止后续模型、题库与客户端开发。原有研究结果照录，所有旧计划停止执行。否决是研究取舍，不改变证据。
+
+历史索引 · [原始 V1–V5 快照](https://github.com/nmqiao0722/zhiliao/tree/ff81d3608ebc764dffcbe11e934d6f782a29709d/research) · V1 见下文 · [V2](phase2.md) · [V3 材料](experiments/p01a/README.md) · [V4](experiments/p01b/README.md) · [V5](phase5.md)。
+
+---
+
+> **历史档案 V1–V5 · ARCHIVED**　以下原文仅供追溯，旧选题和执行计划已废止。原 Paper 01 方向由负责人否决。以 [V6 决策说明](phase6.md) 为准。
+
 # 智了 Zhiliao ｜ 第一阶段研究报告
 
 2026-12-14 · 研究策略 V1.0 · [产品基线 v0.10](https://github.com/nmqiao0722/zhiliao/tree/fe303033a12234b532df9f3c8b82728994173d4f) · 本目录只含研究文档、静态索引和隔离检查

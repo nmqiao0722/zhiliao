@@ -4,6 +4,8 @@
 
 <h1 align="center">智了 Zhiliao</h1>
 
+**研究分支** · [智了科研方向重新论证报告 V6.0](research/phase6.md) · Paper 01 等待负责人选题，实验暂停。
+
 <p align="center"><strong>你的语气，你来做主。</strong><br>微信回复工作台，与陪在桌面的春秋蝉。</p>
 
 <p align="center">原生 SwiftUI · macOS 14+ · iOS / iPadOS 17+ · Developer Preview</p>

@@ -1,3 +1,5 @@
+> **历史档案 V1–V5 · ARCHIVED**　以下原文仅供追溯，旧选题和执行计划已废止。原 Paper 01 方向由负责人否决。以 [V6 决策说明](../../phase6.md) 为准。
+
 # 智了 Paper 01 A · 旧建议还适用吗？
 
 2026-12-14 · [独立原型](prototype.html) · [专项查重](../../literature/expiry.md)
