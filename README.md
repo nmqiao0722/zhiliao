@@ -4,7 +4,7 @@
 
 <h1 align="center">智了 Zhiliao</h1>
 
-**研究分支** · [沟通能力与训练机制论证 V7.0](research/phase7.md) · 优先研究独立沟通能力，具体实验尚未批准。
+**研究分支** · [V8.0 合成验证报告](research/phase8.md) · [离线原型与手册](research/experiments/m1/README.md) · 真人实验未启动。
 
 <p align="center"><strong>你的语气，你来做主。</strong><br>微信回复工作台，与陪在桌面的春秋蝉。</p>
 

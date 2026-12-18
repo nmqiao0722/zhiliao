@@ -1,8 +1,6 @@
-# Paper 01 · A_PRIORITIZED · MECHANISM_PENDING
+# Paper 01 · M1_SYNTHETIC_REVIEW
 
-2026-12-18 · [V7.0 机制论证](../phase7.md)。负责人原则批准 A，可借用 B 的个性化训练机制。C 独立储备。未批准 V6 实验，未确定题目或正式干预。M1 为有条件推荐，M2 备选，M3 单独论证。
-
-目录名保留以兼容引用。原课题 `REJECTED_BY_PROJECT_OWNER` · `ARCHIVED`，不恢复旧代码路线。
+2026-12-18 · [V8 报告](../phase8.md) · [V7 论证](../phase7.md)。M1 优先验证，M2 备选，M3 只作评价。未立项。旧课题继续保持 REJECTED_BY_PROJECT_OWNER / ARCHIVED。
 
 ---
 
