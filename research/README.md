@@ -53,3 +53,5 @@
 ## 第二轮更新
 
 [四篇核心研究的方法复核与证据限制](literature/deep-read.md) · [优先候选方案 2](hypotheses/update-v2.md)。暂缓原 F/R 主比较，先检验反馈能否训练需求更新。
+
+[第二阶段 V2.0 总报告与最新优先级](phase2.md)
