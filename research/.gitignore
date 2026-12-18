@@ -1,0 +1,17 @@
+# Research data never belongs in this public tree
+**/private/
+**/raw/
+**/exports/
+**/sessions/
+**/recordings/
+*.csv
+*.tsv
+*.jsonl
+*.ndjson
+*.parquet
+*.wav
+*.m4a
+*.mov
+*.mp4
+results/*
+!results/README.md
