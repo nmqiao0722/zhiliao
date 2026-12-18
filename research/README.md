@@ -49,3 +49,7 @@
 研究从原仓库 main 的已核对提交分出 research。本轮没有修改稳定产品，也没有为尚无产品改动的 develop 建空分支。产品后续可从稳定基线单独开发。研究变更只提交 research/，不会自动进入产品。研究分支公开，数据须在仓库外按审批要求存放。
 
 [阶段计划与投稿核查](ROADMAP.md) · [决策记录](RESEARCH_LOG.md) · [论文证据目录](paper/README.md) · [合成卡库检查](experiments/probe.py) · [实验设计检查](experiments/check_design.py) · [逐文件核对工具](architecture/inventory.py)
+
+## 第二轮更新
+
+[四篇核心研究的方法复核与证据限制](literature/deep-read.md) · [优先候选方案 2](hypotheses/update-v2.md)。暂缓原 F/R 主比较，先检验反馈能否训练需求更新。

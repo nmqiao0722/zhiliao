@@ -9,3 +9,7 @@
 |2026-12-14 D03|[IMBUE](https://aclanthology.org/2024.acl-long.47/)、[Kumar](https://arxiv.org/abs/2603.15245)、[Fade](https://doi.org/10.1080/00220970209599510)|优先等量帮助的顺序、延迟无工具与双向意图变化，排除只学会一种风格的解释|若有直接等价研究或无法形成可靠盲评，调整问题|
 |2026-12-14 D04|[卡库探针](results/README.md)、[CI 与 OP](literature/related_work_matrix.md)|把记忆可见性、撤回和对象隔离列为并行工程验证，主试验关闭记忆|核对所有检索源及删除传播，独立测泄漏和效用|
 |2026-12-14 D05|[CHI 参与者要求](https://chi2027.acm.org/authors/papers/)、卡库自动领取与旧答|只做合成检查。倒计时、复用旧答与私人对话均不进入研究任务|离线隔离通过且取得所需批准及知情同意后才能启动相应真人工作|
+
+## 2026-12-14 D06
+
+[第二轮研读](literature/deep-read.md)确认 IMBUE 已做即时迁移，Qin 的延迟组有最低独写要求，Kumar 已区分未经请求的建议。Fan 全文仍待核。原 F/R 末段不同，暂缓将次序作为首要问题。优先[过程反馈与措辞反馈比较](hypotheses/update-v2.md)，尚未预注册。
