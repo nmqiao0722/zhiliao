@@ -21,3 +21,7 @@
 ## 2026-12-14 D08
 
 [专项查重](literature/expiry.md)发现 IntentFlux 和 CICM 等先例。转向建议展示后编辑投入与过期内容残留。旧标点题库只做回归，[新原型](experiments/p01a/README.md)采用配对转述和已知标签，禁止当作真实模型或人的效果。
+
+## 2026-12-18 · Paper 01 第四阶段
+
+Bondi 等的选择性展示研究削弱了单纯折叠的原创性。冻结第三阶段，新增[反证](literature/a2-a3.md)、[实验室及模型审计](experiments/p01b/README.md)与[实验计划](experiments/p01b/protocol.md)。发现跨字段重字捷径，弃用普通扩增题作为评测集。真实 Qwen 回放不支持上线。无参与者及真实消息，下一步独立盲审改写后题面并核对伦理审批要求。

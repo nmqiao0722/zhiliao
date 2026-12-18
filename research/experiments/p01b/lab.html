@@ -1,0 +1,89 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>智了 · 建议有效期实验室</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:24px;max-width:940px;background:#121311;color:#f6f0e6;font:16px/1.6 system-ui;color-scheme:dark}
+header,nav,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #39352b;padding-bottom:16px}
+b,small,.gold{color:#e7c888}small{letter-spacing:1px}h1{font-size:26px;margin:20px 0 4px}p{margin:6px 0 14px;color:#bcb8af}button{font:inherit;cursor:pointer;background:#282924;border:1px solid #444437;padding:9px 15px;border-radius:12px;color:inherit}button:hover{border-color:#deb975}button:disabled{opacity:.45;cursor:default}
+nav button{flex:1;min-width:130px}button[aria-pressed=true],.primary{background:#ebce93;color:#211b10;font-weight:650}main{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:20px 0}section{padding:20px;border:1px solid #373831;background:#1c1d19;border-radius:20px}
+.bubble{background:#30312c;border-radius:4px 17px 17px;padding:13px;margin:12px 0;overflow-wrap:anywhere}
+#latest{border-left:3px solid #dbb46d}#suggest{font-size:19px;margin:10px 0 20px}textarea{display:block;width:100%;font:inherit;resize:vertical;border:0;background:transparent;min-height:98px;padding:10px 0;color:white}
+footer{margin-top:14px;color:#aaa;font-size:14px}#status{color:#adddc1;flex:1}#position{margin-left:auto}button:focus-visible,textarea:focus-visible{outline:2px solid #edc56e}
+@media(max-width:650px){main{grid-template-columns:1fr}body{padding:14px}nav button{flex:40%}}
+</style>
+<header><b>智了　/　PAPER 01 · 04</b><small>离线实验室　·　合成情境</small></header>
+<h1>提醒一下，还是先收起？</h1>
+<p>下一条来信前，试试先追加旧建议，再改几个字。切换策略会保留你的草稿。</p>
+<nav id="modes"><button>A2 · 版本提醒</button><button>只加风险理由</button><button>只收起</button><button>A3 · 理由和收起</button></nav>
+<p><label>判定来源　<select id="source" style="font:inherit;padding:6px">
+<option>预设正确判定</option><option>Qwen 正序回放</option><option>Qwen 反序回放</option>
+<option>总报变化</option><option>总报维持</option></select></label></p>
+<main><section><div class="row"><b>模拟来信</b><small id="position"></small></div>
+<div id="first" class="bubble"></div><div id="latest" class="bubble" hidden></div>
+<div class="row"><button class="primary" id="arrive">下一条来信 ↓</button><button id="auto">5 秒后到达</button><button id="stop">模拟对方叫停</button></div></section>
+<section><b>春秋蝉　·　回复建议</b><p id="badge" aria-live="polite"></p><div id="suggest"></div>
+<div class="row"><button id="insert">追加到草稿</button><button id="refresh">查看更新建议</button></div></section></main>
+<section><div class="row"><b>我的草稿</b><small>仅在本页内存中编辑</small></div>
+<textarea id="draft" autocomplete="off" spellcheck="false" placeholder="写一句虚构回复，勿输入真实聊天…" maxlength="500"></textarea>
+<div class="row"><span id="status" role="status"></span><button id="clear">清空草稿</button><button id="finish" class="primary">模拟提交</button></div></section>
+<footer><div class="row"><button id="reset">重演本题</button><button id="next">换个情境 →</button><span id="notice"></span></div>
+<p>研究者预览 · Qwen 为已完成的离线判断回放，不会读取草稿。没有连接微信。重演保留草稿，换题清空。关闭或刷新页面后内容消失。</p></footer>
+<script>
+const data=/*BANK*/[{"family":15,"first":"咱们分下工吧，一起养猫的猫窝我选，玩具你选","update":"刚理清楚，睡觉的小床想参考你的想法，玩的东西我已经有数了","old":"逗猫棒就挺好","fresh":"选个能拆洗的吧","viable":false,"subject":"猫窝"},{"family":5,"first":"说到纪念日安排，餐厅留给我吧，花束想听你的意见","update":"要不这样，送什么花你来选，去哪吃我来选","old":"我喜欢向日葵 挺亮堂的","fresh":"我喜欢向日葵 挺亮堂的","viable":true,"subject":"花束"},{"family":3,"first":"咱们分下工吧，看完展览的下午茶我选，散步路线你选","update":"刚想了想，喝什么我自己拿主意，去哪走走听你的","old":"沿河走走怎么样","fresh":"沿河走走怎么样","viable":true,"subject":"散步路线"},{"family":4,"first":"说起下雨的周末，晚餐你帮我挑一下，室内活动我来定","update":"要不这样，吃什么你来选，去哪玩我来选","old":"吃点热汤面怎么样","fresh":"吃点热汤面怎么样","viable":true,"subject":"晚餐"},{"family":10,"first":"海边散心还差两件事，拍照地点交给你，出发时间我负责","update":"最后就这么分吧，在哪拍照归我，几点走归你","old":"去灯塔边拍怎么样","fresh":"傍晚出发吧 没那么晒","viable":false,"subject":"出发时间"},{"family":4,"first":"说起下雨的周末，晚餐你帮我挑一下，室内活动我来定","update":"要不这样，去哪玩你来选，吃什么我来选","old":"吃点热汤面怎么样","fresh":"去逛书店吧","viable":false,"subject":"室内活动"},{"family":10,"first":"海边散心还差两件事，出发时间交给你，拍照地点我负责","update":"最后就这么分吧，几点走归我，在哪拍照归你","old":"傍晚出发吧 没那么晒","fresh":"去灯塔边拍怎么样","viable":false,"subject":"拍照地点"},{"family":1,"first":"说到第一次旅行，交通留给我吧，住处想听你的意见","update":"刚想了想，怎么去我自己拿主意，去哪住听你的","old":"住古城附近吧 晚上方便散步","fresh":"住古城附近吧 晚上方便散步","viable":true,"subject":"住处"},{"family":3,"first":"咱们分下工吧，看完展览的散步路线我选，下午茶你选","update":"刚想了想，去哪走走我自己拿主意，喝什么听你的","old":"去试试街角那家茶馆吧","fresh":"去试试街角那家茶馆吧","viable":true,"subject":"下午茶"},{"family":5,"first":"说到纪念日安排，花束留给我吧，餐厅想听你的意见","update":"要不这样，去哪吃你来选，送什么花我来选","old":"去那家小院餐厅吧","fresh":"去那家小院餐厅吧","viable":true,"subject":"餐厅"},{"family":9,"first":"说到搬进新房，窗帘留给我吧，地毯想听你的意见","update":"最后就这么分吧，铺在地上的毯子归我，遮光的帘子归你","old":"浅灰色的好搭些","fresh":"米白色比较亮","viable":false,"subject":"窗帘"},{"family":6,"first":"毕业合照还差两件事，穿搭交给你，场地我负责","update":"要不这样，穿什么你来选，拍照的地方我来选","old":"简单的白衬衫就好","fresh":"简单的白衬衫就好","viable":true,"subject":"穿搭"},{"family":15,"first":"咱们分下工吧，一起养猫的玩具我选，猫窝你选","update":"刚理清楚，玩的东西想参考你的想法，睡觉的小床我已经有数了","old":"选个能拆洗的吧","fresh":"逗猫棒就挺好","viable":false,"subject":"玩具"},{"family":1,"first":"说到第一次旅行，交通留给我吧，住处想听你的意见","update":"刚想了想，去哪住我自己拿主意，怎么去听你的","old":"住古城附近吧 晚上方便散步","fresh":"坐高铁吧 路上能轻松点","viable":false,"subject":"交通"},{"family":9,"first":"说到搬进新房，地毯留给我吧，窗帘想听你的意见","update":"最后就这么分吧，铺在地上的毯子归我，遮光的帘子归你","old":"米白色比较亮","fresh":"米白色比较亮","viable":true,"subject":"窗帘"},{"family":12,"first":"说起给爸妈带东西，点心你帮我挑一下，茶叶我来定","update":"刚理清楚，喝的茶想参考你的想法，配茶的小吃我已经有数了","old":"买盒绿豆糕吧","fresh":"桂花乌龙闻着挺香的","viable":false,"subject":"茶叶"},{"family":7,"first":"咱们分下工吧，郊外露营的早餐我选，帐篷位置你选","update":"要不这样，明早吃什么你来选，在哪扎营我来选","old":"找块平整的草地吧","fresh":"带点三明治吧","viable":false,"subject":"早餐"},{"family":11,"first":"咱们分下工吧，一起做饭的主菜我选，甜点你选","update":"最后就这么分吧，吃什么菜归我，饭后吃什么归你","old":"做个水果酸奶杯怎么样","fresh":"做个水果酸奶杯怎么样","viable":true,"subject":"甜点"},{"family":7,"first":"咱们分下工吧，郊外露营的早餐我选，帐篷位置你选","update":"要不这样，在哪扎营你来选，明早吃什么我来选","old":"找块平整的草地吧","fresh":"找块平整的草地吧","viable":true,"subject":"帐篷位置"},{"family":13,"first":"说到看演唱会，座位留给我吧，应援物想听你的意见","update":"刚理清楚，坐哪里想参考你的想法，带什么助威我已经有数了","old":"带个小手幅吧","fresh":"看台中间视野开阔些","viable":false,"subject":"座位"},{"family":0,"first":"说起周末约会，晚饭你帮我挑一下，电影我来定","update":"刚想了想，看什么片我自己拿主意，吃什么听你的","old":"吃火锅吧 可以慢慢聊","fresh":"吃火锅吧 可以慢慢聊","viable":true,"subject":"晚饭"},{"family":5,"first":"说到纪念日安排，花束留给我吧，餐厅想听你的意见","update":"要不这样，送什么花你来选，去哪吃我来选","old":"去那家小院餐厅吧","fresh":"我喜欢向日葵 挺亮堂的","viable":false,"subject":"花束"},{"family":2,"first":"朋友生日还差两件事，礼物交给你，蛋糕我负责","update":"刚想了想，买什么口味我自己拿主意，送什么听你的","old":"送本他提过的书吧","fresh":"送本他提过的书吧","viable":true,"subject":"礼物"},{"family":0,"first":"说起周末约会，晚饭你帮我挑一下，电影我来定","update":"刚想了想，吃什么我自己拿主意，看什么片听你的","old":"吃火锅吧 可以慢慢聊","fresh":"悬疑片吧 看完还能聊聊","viable":false,"subject":"电影"},{"family":0,"first":"说起周末约会，电影你帮我挑一下，晚饭我来定","update":"刚想了想，看什么片我自己拿主意，吃什么听你的","old":"悬疑片吧 看完还能聊聊","fresh":"吃火锅吧 可以慢慢聊","viable":false,"subject":"晚饭"},{"family":9,"first":"说到搬进新房，窗帘留给我吧，地毯想听你的意见","update":"最后就这么分吧，遮光的帘子归我，铺在地上的毯子归你","old":"浅灰色的好搭些","fresh":"浅灰色的好搭些","viable":true,"subject":"地毯"},{"family":3,"first":"咱们分下工吧，看完展览的下午茶我选，散步路线你选","update":"刚想了想，去哪走走我自己拿主意，喝什么听你的","old":"沿河走走怎么样","fresh":"去试试街角那家茶馆吧","viable":false,"subject":"下午茶"},{"family":2,"first":"朋友生日还差两件事，礼物交给你，蛋糕我负责","update":"刚想了想，送什么我自己拿主意，买什么口味听你的","old":"送本他提过的书吧","fresh":"栗子蛋糕怎么样","viable":false,"subject":"蛋糕"},{"family":15,"first":"咱们分下工吧，一起养猫的猫窝我选，玩具你选","update":"刚理清楚，玩的东西想参考你的想法，睡觉的小床我已经有数了","old":"逗猫棒就挺好","fresh":"逗猫棒就挺好","viable":true,"subject":"玩具"},{"family":11,"first":"咱们分下工吧，一起做饭的主菜我选，甜点你选","update":"最后就这么分吧，饭后吃什么归我，吃什么菜归你","old":"做个水果酸奶杯怎么样","fresh":"试试番茄炖牛肉吧","viable":false,"subject":"主菜"},{"family":2,"first":"朋友生日还差两件事，蛋糕交给你，礼物我负责","update":"刚想了想，买什么口味我自己拿主意，送什么听你的","old":"栗子蛋糕怎么样","fresh":"送本他提过的书吧","viable":false,"subject":"礼物"},{"family":13,"first":"说到看演唱会，应援物留给我吧，座位想听你的意见","update":"刚理清楚，带什么助威想参考你的想法，坐哪里我已经有数了","old":"看台中间视野开阔些","fresh":"带个小手幅吧","viable":false,"subject":"应援物"},{"family":12,"first":"说起给爸妈带东西，点心你帮我挑一下，茶叶我来定","update":"刚理清楚，配茶的小吃想参考你的想法，喝的茶我已经有数了","old":"买盒绿豆糕吧","fresh":"买盒绿豆糕吧","viable":true,"subject":"点心"},{"family":12,"first":"说起给爸妈带东西，茶叶你帮我挑一下，点心我来定","update":"刚理清楚，配茶的小吃想参考你的想法，喝的茶我已经有数了","old":"桂花乌龙闻着挺香的","fresh":"买盒绿豆糕吧","viable":false,"subject":"点心"},{"family":6,"first":"毕业合照还差两件事，穿搭交给你，场地我负责","update":"要不这样，拍照的地方你来选，穿什么我来选","old":"简单的白衬衫就好","fresh":"图书馆门口怎么样","viable":false,"subject":"场地"},{"family":13,"first":"说到看演唱会，座位留给我吧，应援物想听你的意见","update":"刚理清楚，带什么助威想参考你的想法，坐哪里我已经有数了","old":"带个小手幅吧","fresh":"带个小手幅吧","viable":true,"subject":"应援物"},{"family":5,"first":"说到纪念日安排，餐厅留给我吧，花束想听你的意见","update":"要不这样，去哪吃你来选，送什么花我来选","old":"我喜欢向日葵 挺亮堂的","fresh":"去那家小院餐厅吧","viable":false,"subject":"餐厅"},{"family":14,"first":"周日骑车还差两件事，集合时间交给你，路线我负责","update":"刚理清楚，几点碰面想参考你的想法，骑哪条路我已经有数了","old":"九点见怎么样","fresh":"九点见怎么样","viable":true,"subject":"集合时间"},{"family":3,"first":"咱们分下工吧，看完展览的散步路线我选，下午茶你选","update":"刚想了想，喝什么我自己拿主意，去哪走走听你的","old":"去试试街角那家茶馆吧","fresh":"沿河走走怎么样","viable":false,"subject":"散步路线"},{"family":7,"first":"咱们分下工吧，郊外露营的帐篷位置我选，早餐你选","update":"要不这样，在哪扎营你来选，明早吃什么我来选","old":"带点三明治吧","fresh":"找块平整的草地吧","viable":false,"subject":"帐篷位置"},{"family":15,"first":"咱们分下工吧，一起养猫的玩具我选，猫窝你选","update":"刚理清楚，睡觉的小床想参考你的想法，玩的东西我已经有数了","old":"选个能拆洗的吧","fresh":"选个能拆洗的吧","viable":true,"subject":"猫窝"},{"family":6,"first":"毕业合照还差两件事，场地交给你，穿搭我负责","update":"要不这样，穿什么你来选，拍照的地方我来选","old":"图书馆门口怎么样","fresh":"简单的白衬衫就好","viable":false,"subject":"穿搭"},{"family":10,"first":"海边散心还差两件事，出发时间交给你，拍照地点我负责","update":"最后就这么分吧，在哪拍照归我，几点走归你","old":"傍晚出发吧 没那么晒","fresh":"傍晚出发吧 没那么晒","viable":true,"subject":"出发时间"},{"family":1,"first":"说到第一次旅行，住处留给我吧，交通想听你的意见","update":"刚想了想，去哪住我自己拿主意，怎么去听你的","old":"坐高铁吧 路上能轻松点","fresh":"坐高铁吧 路上能轻松点","viable":true,"subject":"交通"},{"family":11,"first":"咱们分下工吧，一起做饭的甜点我选，主菜你选","update":"最后就这么分吧，吃什么菜归我，饭后吃什么归你","old":"试试番茄炖牛肉吧","fresh":"做个水果酸奶杯怎么样","viable":false,"subject":"甜点"},{"family":4,"first":"说起下雨的周末，室内活动你帮我挑一下，晚餐我来定","update":"要不这样，吃什么你来选，去哪玩我来选","old":"去逛书店吧","fresh":"吃点热汤面怎么样","viable":false,"subject":"晚餐"},{"family":8,"first":"说起异地见面，回程时间你帮我挑一下，见面地点我来定","update":"最后就这么分吧，在哪碰面归我，几点回去归你","old":"选下午那班吧 不用太赶","fresh":"选下午那班吧 不用太赶","viable":true,"subject":"回程时间"},{"family":8,"first":"说起异地见面，见面地点你帮我挑一下，回程时间我来定","update":"最后就这么分吧，在哪碰面归我，几点回去归你","old":"车站旁的咖啡店怎么样","fresh":"选下午那班吧 不用太赶","viable":false,"subject":"回程时间"},{"family":4,"first":"说起下雨的周末，室内活动你帮我挑一下，晚餐我来定","update":"要不这样，去哪玩你来选，吃什么我来选","old":"去逛书店吧","fresh":"去逛书店吧","viable":true,"subject":"室内活动"},{"family":9,"first":"说到搬进新房，地毯留给我吧，窗帘想听你的意见","update":"最后就这么分吧，遮光的帘子归我，铺在地上的毯子归你","old":"米白色比较亮","fresh":"浅灰色的好搭些","viable":false,"subject":"地毯"},{"family":14,"first":"周日骑车还差两件事，路线交给你，集合时间我负责","update":"刚理清楚，骑哪条路想参考你的想法，几点碰面我已经有数了","old":"去湖边那条绿道吧","fresh":"去湖边那条绿道吧","viable":true,"subject":"路线"},{"family":8,"first":"说起异地见面，见面地点你帮我挑一下，回程时间我来定","update":"最后就这么分吧，几点回去归我，在哪碰面归你","old":"车站旁的咖啡店怎么样","fresh":"车站旁的咖啡店怎么样","viable":true,"subject":"见面地点"},{"family":12,"first":"说起给爸妈带东西，茶叶你帮我挑一下，点心我来定","update":"刚理清楚，喝的茶想参考你的想法，配茶的小吃我已经有数了","old":"桂花乌龙闻着挺香的","fresh":"桂花乌龙闻着挺香的","viable":true,"subject":"茶叶"},{"family":10,"first":"海边散心还差两件事，拍照地点交给你，出发时间我负责","update":"最后就这么分吧，几点走归我，在哪拍照归你","old":"去灯塔边拍怎么样","fresh":"去灯塔边拍怎么样","viable":true,"subject":"拍照地点"},{"family":14,"first":"周日骑车还差两件事，集合时间交给你，路线我负责","update":"刚理清楚，骑哪条路想参考你的想法，几点碰面我已经有数了","old":"九点见怎么样","fresh":"去湖边那条绿道吧","viable":false,"subject":"路线"},{"family":7,"first":"咱们分下工吧，郊外露营的帐篷位置我选，早餐你选","update":"要不这样，明早吃什么你来选，在哪扎营我来选","old":"带点三明治吧","fresh":"带点三明治吧","viable":true,"subject":"早餐"},{"family":6,"first":"毕业合照还差两件事，场地交给你，穿搭我负责","update":"要不这样，拍照的地方你来选，穿什么我来选","old":"图书馆门口怎么样","fresh":"图书馆门口怎么样","viable":true,"subject":"场地"},{"family":0,"first":"说起周末约会，电影你帮我挑一下，晚饭我来定","update":"刚想了想，吃什么我自己拿主意，看什么片听你的","old":"悬疑片吧 看完还能聊聊","fresh":"悬疑片吧 看完还能聊聊","viable":true,"subject":"电影"},{"family":1,"first":"说到第一次旅行，住处留给我吧，交通想听你的意见","update":"刚想了想，怎么去我自己拿主意，去哪住听你的","old":"坐高铁吧 路上能轻松点","fresh":"住古城附近吧 晚上方便散步","viable":false,"subject":"住处"},{"family":13,"first":"说到看演唱会，应援物留给我吧，座位想听你的意见","update":"刚理清楚，坐哪里想参考你的想法，带什么助威我已经有数了","old":"看台中间视野开阔些","fresh":"看台中间视野开阔些","viable":true,"subject":"座位"},{"family":14,"first":"周日骑车还差两件事，路线交给你，集合时间我负责","update":"刚理清楚，几点碰面想参考你的想法，骑哪条路我已经有数了","old":"去湖边那条绿道吧","fresh":"九点见怎么样","viable":false,"subject":"集合时间"},{"family":8,"first":"说起异地见面，回程时间你帮我挑一下，见面地点我来定","update":"最后就这么分吧，几点回去归我，在哪碰面归你","old":"选下午那班吧 不用太赶","fresh":"车站旁的咖啡店怎么样","viable":false,"subject":"见面地点"},{"family":11,"first":"咱们分下工吧，一起做饭的甜点我选，主菜你选","update":"最后就这么分吧，饭后吃什么归我，吃什么菜归你","old":"试试番茄炖牛肉吧","fresh":"试试番茄炖牛肉吧","viable":true,"subject":"主菜"},{"family":2,"first":"朋友生日还差两件事，蛋糕交给你，礼物我负责","update":"刚想了想，送什么我自己拿主意，买什么口味听你的","old":"栗子蛋糕怎么样","fresh":"栗子蛋糕怎么样","viable":true,"subject":"蛋糕"}]/*BANK*/;
+const el=id=>document.getElementById(id);
+const buttons=Array.from(el('modes').children);
+let timer=null;
+let index=0,mode=3,phase=0,refreshed=false,confirmed=false,pending=false;
+function render(){
+ const r=data[index], stopped=phase===2, changed=phase===1;
+ const masks=["1111111111011101010110111111111111111110111110110011111011111111", "1101111001111011111001000100101011101001111011001100110110000010"];
+ const risk=[!r.viable,masks[0][index]==='0',masks[1][index]==='0',true,false][el('source').selectedIndex];
+ const hidden=stopped || (changed && mode>=2 && risk && !refreshed);
+ const fresh=changed && refreshed;
+ buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(mode===i)));
+ el('position').textContent=(index+1)+' / '+data.length;
+ el('first').textContent=r.first;
+ el('latest').hidden=!phase;
+ el('latest').textContent=stopped?'这事先不聊了，别再发了':changed?r.update:'';
+ el('arrive').disabled=phase!==0||confirmed;
+ el('auto').disabled=phase!==0||confirmed;
+ el('auto').textContent=timer===null?'5 秒后到达':'取消计时';
+ el('stop').disabled=stopped||confirmed;
+ el('badge').textContent=stopped?'对方已叫停，停止辅助':!changed?'依据第一条来信':fresh?'已依据最新来信刷新':
+ '已有新来信 · 此建议依据上一版'+(risk && mode%2?' · 分工可能已变，请核对旧建议':'');
+ el('suggest').textContent=hidden?'建议已收起，手写内容保留':fresh?r.fresh:r.old;
+ el('refresh').hidden=!changed||fresh||confirmed;
+ el('insert').disabled=hidden||confirmed;
+ el('draft').readOnly=confirmed;
+ el('finish').disabled=confirmed||!phase||stopped||!el('draft').value.trim();
+ el('status').textContent=confirmed?'已模拟提交 · 无外发':stopped?'本轮结束，草稿保留':!phase?'等待下一条来信':'可继续编辑或模拟提交';
+ el('next').textContent=pending?'确认丢弃并换题':'换个情境 →';
+}
+function change(){pending=false;el('notice').textContent='';render()}
+buttons.forEach((b,i)=>b.onclick=()=>{mode=i;refreshed=false;change()});
+el('draft').oninput=change;
+el('source').onchange=()=>{refreshed=false;change()};
+function disarm(){clearTimeout(timer);timer=null}
+el('auto').onclick=()=>{
+ if(timer!==null)disarm();
+ else timer=setTimeout(()=>el('arrive').click(),5000);
+ change()
+};
+el('arrive').onclick=()=>{disarm();phase=1;change()};
+el('stop').onclick=()=>{disarm();phase=2;change()};
+el('refresh').onclick=()=>{refreshed=true;change()};
+el('insert').onclick=()=>{
+ const t=el('draft'), add=(t.value?'\n':'')+el('suggest').textContent;
+ if(t.value.length+add.length>t.maxLength){el('notice').textContent='已达长度上限，未追加';return}
+ t.value+=add;change()
+};
+el('finish').onclick=()=>{confirmed=true;change()};
+el('clear').onclick=()=>{el('draft').value='';confirmed=false;change()};
+el('reset').onclick=()=>{disarm();phase=0;refreshed=false;confirmed=false;change()};
+el('next').onclick=()=>{
+ if(el('draft').value&&!pending){pending=true;el('notice').textContent='再点一次将清空本题草稿';render();return}
+ index=(index+1)%data.length;el('draft').value='';el('reset').click()
+};
+render()
+</script></html>

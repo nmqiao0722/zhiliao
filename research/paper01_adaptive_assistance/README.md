@@ -36,3 +36,5 @@ CHI 候选。参见[证据矩阵](../literature/p01.md)和[基线台架](../expe
 **结果**　现有数据仅为脚本运行，详见[报告](../phase2.md)。**稿件**　暂拟题目 When Should AI Suggestions Expire in Interpersonal Messaging? 尚不能写效果结论。
 
 [第三阶段可操作原型和验收](../experiments/p01a/README.md) · [最新反证及实验修正](../literature/expiry.md)
+
+[第四阶段 · 同等风险信息下收起的边际作用](../experiments/p01b/README.md) · [正式实验设计草案](../experiments/p01b/protocol.md)
