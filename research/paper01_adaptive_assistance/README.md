@@ -1,6 +1,8 @@
-# Paper 01 · AWAITING_OWNER_DECISION
+# Paper 01 · A_PRIORITIZED · MECHANISM_PENDING
 
-2026-12-18 · [V6 选题比较](../phase6.md)。目录名仅为兼容历史引用。原课题 `REJECTED_BY_PROJECT_OWNER` · `ARCHIVED`。A 独立能力、B 个性化辅助、C 双方信任均未启动。不要沿用旧实验条件或预注册。
+2026-12-18 · [V7.0 机制论证](../phase7.md)。负责人原则批准 A，可借用 B 的个性化训练机制。C 独立储备。未批准 V6 实验，未确定题目或正式干预。M1 为有条件推荐，M2 备选，M3 单独论证。
+
+目录名保留以兼容引用。原课题 `REJECTED_BY_PROJECT_OWNER` · `ARCHIVED`，不恢复旧代码路线。
 
 ---
 
