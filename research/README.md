@@ -55,3 +55,5 @@
 [四篇核心研究的方法复核与证据限制](literature/deep-read.md) · [优先候选方案 2](hypotheses/update-v2.md)。暂缓原 F/R 主比较，先检验反馈能否训练需求更新。
 
 [第二阶段 V2.0 总报告与最新优先级](phase2.md)
+
+[第三阶段 · Paper 01 A 离线实验室及隔离验收](experiments/p01a/README.md) · [专项查重](literature/expiry.md)

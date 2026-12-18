@@ -34,3 +34,5 @@ CHI 候选。参见[证据矩阵](../literature/p01.md)和[基线台架](../expe
 |R4 伦理复现|亲密关系敏感，公开题库污染，未验证删除|无真实投递、机构审批、退出及删除演练、未公开测验题与合成复现材料分离|
 
 **结果**　现有数据仅为脚本运行，详见[报告](../phase2.md)。**稿件**　暂拟题目 When Should AI Suggestions Expire in Interpersonal Messaging? 尚不能写效果结论。
+
+[第三阶段可操作原型和验收](../experiments/p01a/README.md) · [最新反证及实验修正](../literature/expiry.md)
