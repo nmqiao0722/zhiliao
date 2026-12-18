@@ -57,3 +57,5 @@
 [第二阶段 V2.0 总报告与最新优先级](phase2.md)
 
 [第三阶段 · Paper 01 A 离线实验室及隔离验收](experiments/p01a/README.md) · [专项查重](literature/expiry.md)
+
+[Paper 01 第五阶段 · 旧建议进入草稿后的纠错](phase5.md) · [离线原型与复现](experiments/p01c/README.md)

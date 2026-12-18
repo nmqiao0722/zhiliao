@@ -38,3 +38,5 @@ CHI 候选。参见[证据矩阵](../literature/p01.md)和[基线台架](../expe
 [第三阶段可操作原型和验收](../experiments/p01a/README.md) · [最新反证及实验修正](../literature/expiry.md)
 
 [第四阶段 · 同等风险信息下收起的边际作用](../experiments/p01b/README.md) · [正式实验设计草案](../experiments/p01b/protocol.md)
+
+[第五阶段报告](../phase5.md) · [草稿核对原型、文献与实验设计](../experiments/p01c/README.md) · 待人工审查

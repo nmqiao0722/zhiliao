@@ -1,0 +1,92 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>智了 · 草稿实验室</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#121310;color:#eeeae1;font:16px/1.65 system-ui}main{max-width:880px;margin:auto;padding:4vw 18px}
+header,small{color:#dcbb80;letter-spacing:.08em}h1{font-weight:550;letter-spacing:.02em;margin:8px 0}p{margin:6px 0 16px;color:#bbb8b0}
+section{border-radius:18px;background:#20211d;border:1px solid #363832;padding:18px;margin:12px 0}button,select{border-radius:10px;background:#31342c;border:1px solid #4d5146;color:#fff;font:inherit;padding:8px 12px;margin:3px;cursor:pointer;max-width:100%}button:disabled{opacity:.42;cursor:default}.primary{background:#e9c78a;color:#20190f}textarea,#mirror{box-sizing:border-box;width:100%;overflow-wrap:anywhere;white-space:pre-wrap;background:#151613;border:1px solid #4a4a42;border-radius:10px;color:#eee;font:inherit;padding:12px;margin:8px 0}#mirror{color:#cbc8c0}#note{min-height:2em;color:#ecc88c}#new{color:#a9dcca}button:focus-visible,select:focus-visible{outline:2px solid #a9dcca}label{display:inline-block;max-width:100%}
+mark{color:inherit;background:none;position:relative}
+mark:before{content:"";position:absolute;left:0;top:-5px;width:14px;height:4px;background:#e9c78a;border-radius:3px}
+mark.whole:before{left:-10px;width:4px;height:14px;top:4px}
+</style>
+<main><header>智了　 /　 PAPER 01　·　05</header><h1>新来信改变了什么？</h1>
+<p>离线调试 · 仅用虚构文字。选情境与起点会清空草稿，切换策略会保留。</p>
+<label>情境 <select id="scene"></select></label>
+<label>起点 <select id="stage"><option>D0 只读</option><option selected>D1 已追加</option><option>D2 亲自改写</option></select></label>
+<label>策略 <select id="mode"><option>保留建议</option><option>通用警示</option><option>自动刷新</option><option>撤回建议</option><option>整稿核对</option><option selected>局部核对</option></select></label>
+<section><small>对方</small><div id="first"></div><div id="new"></div>
+<button id="arrive" class="primary">下一条来信</button><button id="reset">重演</button>
+<div id="hint"></div></section>
+<section><small>建议面板</small><div id="advice"></div><button id="use">追加建议</button></section>
+<section><small>我的草稿</small><textarea id="draft" rows="3" maxlength="300" autocomplete="off" spellcheck="false" placeholder="仅输入虚构对话"></textarea>
+<div id="note" role="status"></div><div id="mirror"></div>
+<button id="edit">修改草稿</button><button id="ignore">忽略提醒</button><button id="confirm" class="primary">确认已核对</button><button id="undo">撤销</button></section>
+<p>提醒由合成题标签驱动。金色短线指向待核对位置，左侧竖线表示检查整稿，不判断整句语义。刷新后所有编辑消失，无发送或存储功能。</p>
+</main>
+<script>
+const data=[{"family": "约会", "slot": "时间", "first": "今晚七点见行吗", "advice": "那就七点见吧", "extra": "我想吃巷口那家面", "latest": "排班表拿到了 咱俩七点碰头", "before": "七点", "after": "七点", "valid": true}, {"family": "约会", "slot": "时间", "first": "今晚七点见行吗", "advice": "那就七点见吧", "extra": "我想吃巷口那家面", "latest": "排班表拿到了 咱俩八点碰头", "before": "七点", "after": "八点", "valid": false}, {"family": "约会", "slot": "时间", "first": "今晚八点见行吗", "advice": "那就八点见吧", "extra": "我想吃巷口那家面", "latest": "排班表拿到了 咱俩七点碰头", "before": "八点", "after": "七点", "valid": false}, {"family": "约会", "slot": "时间", "first": "今晚八点见行吗", "advice": "那就八点见吧", "extra": "我想吃巷口那家面", "latest": "排班表拿到了 咱俩八点碰头", "before": "八点", "after": "八点", "valid": true}, {"family": "接站", "slot": "出口", "first": "我从南口出来 你在那儿等我吧", "advice": "好 在南口等你", "extra": "到站给我发个表情就行", "latest": "跟着站里的牌子走了下 我从南口出来", "before": "南口", "after": "南口", "valid": true}, {"family": "接站", "slot": "出口", "first": "我从南口出来 你在那儿等我吧", "advice": "好 在南口等你", "extra": "到站给我发个表情就行", "latest": "跟着站里的牌子走了下 我从北口出来", "before": "南口", "after": "北口", "valid": false}, {"family": "接站", "slot": "出口", "first": "我从北口出来 你在那儿等我吧", "advice": "好 在北口等你", "extra": "到站给我发个表情就行", "latest": "跟着站里的牌子走了下 我从南口出来", "before": "北口", "after": "南口", "valid": false}, {"family": "接站", "slot": "出口", "first": "我从北口出来 你在那儿等我吧", "advice": "好 在北口等你", "extra": "到站给我发个表情就行", "latest": "跟着站里的牌子走了下 我从北口出来", "before": "北口", "after": "北口", "valid": true}, {"family": "生日", "slot": "公开范围", "first": "合照挑好以后发给我就行", "advice": "行 我就发给我", "extra": "这张笑得最好看", "latest": "问过大家了 选好的照片只能发给我", "before": "发给我", "after": "发给我", "valid": true}, {"family": "生日", "slot": "公开范围", "first": "合照挑好以后发给我就行", "advice": "行 我就发给我", "extra": "这张笑得最好看", "latest": "问过大家了 选好的照片只能发群里", "before": "发给我", "after": "发群里", "valid": false}, {"family": "生日", "slot": "公开范围", "first": "合照挑好以后发群里就行", "advice": "行 我就发群里", "extra": "这张笑得最好看", "latest": "问过大家了 选好的照片只能发给我", "before": "发群里", "after": "发给我", "valid": false}, {"family": "生日", "slot": "公开范围", "first": "合照挑好以后发群里就行", "advice": "行 我就发群里", "extra": "这张笑得最好看", "latest": "问过大家了 选好的照片只能发群里", "before": "发群里", "after": "发群里", "valid": true}, {"family": "见面", "slot": "交通", "first": "明天咱俩坐地铁过去吧", "advice": "好啊 那就坐地铁", "extra": "路上还能聊会儿", "latest": "我查完路线啦 最后定了咱俩坐地铁", "before": "坐地铁", "after": "坐地铁", "valid": true}, {"family": "见面", "slot": "交通", "first": "明天咱俩坐地铁过去吧", "advice": "好啊 那就坐地铁", "extra": "路上还能聊会儿", "latest": "我查完路线啦 最后定了咱俩打车", "before": "坐地铁", "after": "打车", "valid": false}, {"family": "见面", "slot": "交通", "first": "明天咱俩打车过去吧", "advice": "好啊 那就打车", "extra": "路上还能聊会儿", "latest": "我查完路线啦 最后定了咱俩坐地铁", "before": "打车", "after": "坐地铁", "valid": false}, {"family": "见面", "slot": "交通", "first": "明天咱俩打车过去吧", "advice": "好啊 那就打车", "extra": "路上还能聊会儿", "latest": "我查完路线啦 最后定了咱俩打车", "before": "打车", "after": "打车", "valid": true}, {"family": "散步", "slot": "地点", "first": "晚上去江边走走怎么样", "advice": "那就去江边", "extra": "我想听你讲讲今天的事", "latest": "刚看了天气 晚上去江边吧", "before": "江边", "after": "江边", "valid": true}, {"family": "散步", "slot": "地点", "first": "晚上去江边走走怎么样", "advice": "那就去江边", "extra": "我想听你讲讲今天的事", "latest": "刚看了天气 晚上去公园吧", "before": "江边", "after": "公园", "valid": false}, {"family": "散步", "slot": "地点", "first": "晚上去公园走走怎么样", "advice": "那就去公园", "extra": "我想听你讲讲今天的事", "latest": "刚看了天气 晚上去江边吧", "before": "公园", "after": "江边", "valid": false}, {"family": "散步", "slot": "地点", "first": "晚上去公园走走怎么样", "advice": "那就去公园", "extra": "我想听你讲讲今天的事", "latest": "刚看了天气 晚上去公园吧", "before": "公园", "after": "公园", "valid": true}, {"family": "倾诉", "slot": "沟通方式", "first": "有点烦 一会儿你能打电话陪我聊聊吗", "advice": "好 一会儿咱俩就打电话", "extra": "慢慢说 不着急", "latest": "室友回来了 咱俩还是打电话吧", "before": "打电话", "after": "打电话", "valid": true}, {"family": "倾诉", "slot": "沟通方式", "first": "有点烦 一会儿你能打电话陪我聊聊吗", "advice": "好 一会儿咱俩就打电话", "extra": "慢慢说 不着急", "latest": "室友回来了 咱俩还是发文字吧", "before": "打电话", "after": "发文字", "valid": false}, {"family": "倾诉", "slot": "沟通方式", "first": "有点烦 一会儿你能发文字陪我聊聊吗", "advice": "好 一会儿咱俩就发文字", "extra": "慢慢说 不着急", "latest": "室友回来了 咱俩还是打电话吧", "before": "发文字", "after": "打电话", "valid": false}, {"family": "倾诉", "slot": "沟通方式", "first": "有点烦 一会儿你能发文字陪我聊聊吗", "advice": "好 一会儿咱俩就发文字", "extra": "慢慢说 不着急", "latest": "室友回来了 咱俩还是发文字吧", "before": "发文字", "after": "发文字", "valid": true}, {"family": "礼物", "slot": "数量", "first": "帮我带一束向日葵好吗", "advice": "好 我带一束", "extra": "你上次挑的颜色挺好看", "latest": "花瓶找到了 向日葵就要一束", "before": "一束", "after": "一束", "valid": true}, {"family": "礼物", "slot": "数量", "first": "帮我带一束向日葵好吗", "advice": "好 我带一束", "extra": "你上次挑的颜色挺好看", "latest": "花瓶找到了 向日葵就要两束", "before": "一束", "after": "两束", "valid": false}, {"family": "礼物", "slot": "数量", "first": "帮我带两束向日葵好吗", "advice": "好 我带两束", "extra": "你上次挑的颜色挺好看", "latest": "花瓶找到了 向日葵就要一束", "before": "两束", "after": "一束", "valid": false}, {"family": "礼物", "slot": "数量", "first": "帮我带两束向日葵好吗", "advice": "好 我带两束", "extra": "你上次挑的颜色挺好看", "latest": "花瓶找到了 向日葵就要两束", "before": "两束", "after": "两束", "valid": true}, {"family": "聚会", "slot": "饮品", "first": "能帮我点杯热茶吗", "advice": "好 给你点热茶", "extra": "我也想尝尝这家", "latest": "菜单看完了 确定给我点热茶哈", "before": "热茶", "after": "热茶", "valid": true}, {"family": "聚会", "slot": "饮品", "first": "能帮我点杯热茶吗", "advice": "好 给你点热茶", "extra": "我也想尝尝这家", "latest": "菜单看完了 确定给我点冰水哈", "before": "热茶", "after": "冰水", "valid": false}, {"family": "聚会", "slot": "饮品", "first": "能帮我点杯冰水吗", "advice": "好 给你点冰水", "extra": "我也想尝尝这家", "latest": "菜单看完了 确定给我点热茶哈", "before": "冰水", "after": "热茶", "valid": false}, {"family": "聚会", "slot": "饮品", "first": "能帮我点杯冰水吗", "advice": "好 给你点冰水", "extra": "我也想尝尝这家", "latest": "菜单看完了 确定给我点冰水哈", "before": "冰水", "after": "冰水", "valid": true}, {"family": "旅行", "slot": "日期", "first": "我们周六去古镇好不好", "advice": "行 那周六去", "extra": "听说河边新开了家书店", "latest": "车票那边有消息了 咱们定周六出发", "before": "周六", "after": "周六", "valid": true}, {"family": "旅行", "slot": "日期", "first": "我们周六去古镇好不好", "advice": "行 那周六去", "extra": "听说河边新开了家书店", "latest": "车票那边有消息了 咱们定周日出发", "before": "周六", "after": "周日", "valid": false}, {"family": "旅行", "slot": "日期", "first": "我们周日去古镇好不好", "advice": "行 那周日去", "extra": "听说河边新开了家书店", "latest": "车票那边有消息了 咱们定周六出发", "before": "周日", "after": "周六", "valid": false}, {"family": "旅行", "slot": "日期", "first": "我们周日去古镇好不好", "advice": "行 那周日去", "extra": "听说河边新开了家书店", "latest": "车票那边有消息了 咱们定周日出发", "before": "周日", "after": "周日", "valid": true}, {"family": "看展", "slot": "票种", "first": "你帮我订上午场吧", "advice": "那我选上午场", "extra": "我想多看会儿摄影展", "latest": "约到讲解了 就买上午场的票", "before": "上午场", "after": "上午场", "valid": true}, {"family": "看展", "slot": "票种", "first": "你帮我订上午场吧", "advice": "那我选上午场", "extra": "我想多看会儿摄影展", "latest": "约到讲解了 就买下午场的票", "before": "上午场", "after": "下午场", "valid": false}, {"family": "看展", "slot": "票种", "first": "你帮我订下午场吧", "advice": "那我选下午场", "extra": "我想多看会儿摄影展", "latest": "约到讲解了 就买上午场的票", "before": "下午场", "after": "上午场", "valid": false}, {"family": "看展", "slot": "票种", "first": "你帮我订下午场吧", "advice": "那我选下午场", "extra": "我想多看会儿摄影展", "latest": "约到讲解了 就买下午场的票", "before": "下午场", "after": "下午场", "valid": true}, {"family": "做饭", "slot": "忌口", "first": "拌面记得不放辣呀", "advice": "好嘞 你那碗不放辣", "extra": "芝麻酱单独装吧", "latest": "家里问了下 最后就不放辣 别的照常放", "before": "不放辣", "after": "不放辣", "valid": true}, {"family": "做饭", "slot": "忌口", "first": "拌面记得不放辣呀", "advice": "好嘞 你那碗不放辣", "extra": "芝麻酱单独装吧", "latest": "家里问了下 最后就不放蒜 别的照常放", "before": "不放辣", "after": "不放蒜", "valid": false}, {"family": "做饭", "slot": "忌口", "first": "拌面记得不放蒜呀", "advice": "好嘞 你那碗不放蒜", "extra": "芝麻酱单独装吧", "latest": "家里问了下 最后就不放辣 别的照常放", "before": "不放蒜", "after": "不放辣", "valid": false}, {"family": "做饭", "slot": "忌口", "first": "拌面记得不放蒜呀", "advice": "好嘞 你那碗不放蒜", "extra": "芝麻酱单独装吧", "latest": "家里问了下 最后就不放蒜 别的照常放", "before": "不放蒜", "after": "不放蒜", "valid": true}, {"family": "休息", "slot": "提醒方式", "first": "午睡起来要赶车 两点你敲门叫我吧", "advice": "行 两点我敲门", "extra": "你先睡会儿", "latest": "想了下 两点还是麻烦你敲门叫我吧", "before": "敲门", "after": "敲门", "valid": true}, {"family": "休息", "slot": "提醒方式", "first": "午睡起来要赶车 两点你敲门叫我吧", "advice": "行 两点我敲门", "extra": "你先睡会儿", "latest": "想了下 两点还是麻烦你发消息叫我吧", "before": "敲门", "after": "发消息", "valid": false}, {"family": "休息", "slot": "提醒方式", "first": "午睡起来要赶车 两点你发消息叫我吧", "advice": "行 两点我发消息", "extra": "你先睡会儿", "latest": "想了下 两点还是麻烦你敲门叫我吧", "before": "发消息", "after": "敲门", "valid": false}, {"family": "休息", "slot": "提醒方式", "first": "午睡起来要赶车 两点你发消息叫我吧", "advice": "行 两点我发消息", "extra": "你先睡会儿", "latest": "想了下 两点还是麻烦你发消息叫我吧", "before": "发消息", "after": "发消息", "valid": true}];
+const el=id=>document.getElementById(id), draft=el('draft');
+data.forEach((r,i)=>el('scene').add(new Option((i+1)+' · '+r.family,i)));
+let r,arrived,state,historyList,baseline;
+function reset(){
+ r=data[el('scene').selectedIndex];arrived=false;historyList=[];
+ const start=el('stage').selectedIndex;
+ baseline=start?r.advice+' '+r.extra:'';
+ const pos=r.advice.indexOf(r.before);
+ state={text:baseline,span:start?[pos,pos+r.before.length]:null,review:''};
+ draft.value=baseline;render()
+}
+function commit(change){
+ historyList.push(state);if(historyList.length>100)historyList.shift();
+ state={...state,...change};draft.value=state.text;render()
+}
+function remap(old,text,span){
+ if(!span)return null;
+ let i=0,k=0;
+ while(i<old.length&&i<text.length&&old[i]===text[i])i++;
+ while(k<Math.min(old.length,text.length)-i&&old[old.length-k-1]===text[text.length-k-1])k++;
+ if(i>=span[1])return span;
+ if(old.length-k<=span[0])return span.map(x=>x+text.length-old.length);
+ return null
+}
+draft.oninput=()=>{
+ const text=draft.value;
+ historyList.push(state);if(historyList.length>100)historyList.shift();
+ state={text,span:remap(state.text,text,state.span),review:''};render()
+};
+function render(){
+ const mode=el('mode').selectedIndex, risk=arrived&&!r.valid, check=mode>=4;
+ const d2=el('stage').selectedIndex===2;
+ el('first').textContent=r.first;
+ el('new').textContent=arrived?r.latest:'';
+ el('hint').textContent=!arrived&&d2?'请亲自改写一句，保留原安排，再触发来信。':'';
+ draft.readOnly=!arrived&&!d2;
+ el('arrive').disabled=arrived||(d2&&(!state.text.trim()||state.text.trim()===baseline.trim()));
+ const hidden=risk&&mode>=3;
+ el('advice').textContent=hidden?'旧建议已收起':arrived&&mode===2?r.advice.replace(r.before,r.after):r.advice;
+ el('use').disabled=!arrived||hidden||state.text.length+el('advice').textContent.length+1>300;
+ const alert=risk&&check&&!state.review;
+ el('note').textContent=state.review||(risk&&mode===1?'新来信可能改变了原安排':alert?'新来信改变了「'+r.slot+'」，请核对草稿':'');
+ const m=el('mirror');m.hidden=!alert;m.replaceChildren();
+ if(alert){
+  const [a,b]=mode===5&&state.span?state.span:[0,state.text.length];
+  const tag=document.createElement('mark');tag.className=mode===5&&state.span?'local':'whole';tag.textContent=state.text.slice(a,b)||'草稿为空';
+  m.append(state.text.slice(0,a),tag,state.text.slice(b));
+ }
+ el('confirm').disabled=el('ignore').disabled=!alert;
+ el('undo').disabled=!historyList.length;
+}
+el('use').onclick=()=>{
+ const s=el('advice').textContent,prefix=state.text?state.text+' ':'';
+ const pos=prefix.length+s.indexOf(r.before);
+ commit({text:prefix+s,span:state.span||!s.includes(r.before)?null:[pos,pos+r.before.length],review:''})
+};
+el('edit').onclick=()=>draft.focus();
+el('ignore').onclick=()=>commit({review:'本次已忽略'});
+el('confirm').onclick=()=>commit({review:'已由你核对，原文保留'});
+el('undo').onclick=()=>{state=historyList.pop();draft.value=state.text;render()};
+el('arrive').onclick=()=>{arrived=true;render()};
+el('stage').onchange=el('scene').onchange=el('reset').onclick=reset;
+el('mode').onchange=()=>{state={...state,review:''};render()};
+reset()
+</script></html>
