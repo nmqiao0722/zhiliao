@@ -1,0 +1,84 @@
+\documentclass[manuscript,review,screen]{acmart}
+\setcopyright{none}
+\acmDOI{}
+\acmISBN{}
+\acmConference[CHI SRC draft]{Student Research Competition, internal draft}{2027}{}
+\settopmatter{printacmref=false}
+\begin{document}
+\title{A Better Reply or a Better Communicator? Designing AI to Help People Find Their Own Words}
+\IfFileExists{student.tex}{\input{student.tex}}{\author{Student author pending verification}\affiliation{\institution{Institution to be confirmed}\country{China}}}
+\begin{abstract}
+After a first date, a short refusal of a ride may already say exactly what the writer wants. A coach that interprets brevity as difficulty can interfere with a deliberate choice. Zhiliao separates the writer's current request from the amount of scaffolding offered within it. Across twelve synthetic Chinese conversations, relabeling four options changed the selected action in 26 of 36 requests for one local model and all 36 for another. The prototype routes explicit choices directly and uses prior self-reports only to elaborate a requested thinking prompt. Software tests establish limits on intervention. Whether these limits help people communicate independently remains open.
+\end{abstract}
+\keywords{interpersonal communication, scaffolding, agency, writing assistance}
+\maketitle
+\section{Introduction}
+A date offers a ride home and adds that the car is nearby. The writer wants to return alone. The draft, translated from Mandarin, reads \emph{No thanks}. One writer might want to keep it. Another might wonder how to decline the ride while expressing interest in another date. A third might want a sentence to compare against their own. Even a fluent rewrite could solve the wrong problem.
+
+A Chinese proverb about teaching someone to fish captures the motivation. Receiving a good sentence today gives little evidence about what the writer could do tomorrow. A more immediate design problem precedes any test of learning. Supplying a sentence where someone wanted a question can remove an opportunity to practice choosing words. In close relationships it can also change a boundary. This project examines a testable division of control between a writer and an adaptive coach.
+\section{Related Work}
+Bhat et al. describe how evaluating AI suggestions can displace ideation and language generation \cite{bhat}. That observation motivates drafting before any example appears. It does not establish that drafting first improves learning. IMBUE studies interpersonal effectiveness through simulation and just-in-time feedback \cite{lin}. PromptFlow scaffolds novice prompt construction and examines subsequent use of a conventional chat interface \cite{doh}. Practice followed by an independent task has clear precedents. Adaptive support has also been compared with matched non-adaptive support in medical education without a consistent transfer advantage \cite{faber}. Human--AI interaction guidelines already recommend efficient dismissal and correction \cite{amershi}. Here the issue is what a history of difficulty should authorize \emph{before} a system displays words the writer might copy.
+\section{Research Question}
+How can a coach adapt to repeated reports of difficulty while respecting a writer's choice to keep a draft, think through it, or see an example? How sensitive is a model's interpretation of explicit requests to their encoding? Can history increase support without crossing from guidance into authorship?
+\section{System Design}
+Zhiliao is an offline prototype for fictional adult social exchanges. Each task starts with a relationship, an incoming message and a private role goal. The writer drafts a response before seeing a second message. The draft remains visible while the writer decides whether to seek help. Nothing is sent. Writers can change their choice and exclude the latest self-report. Hiding an example cannot undo prior exposure.
+
+\begin{figure}[ht]
+\centering
+\fbox{\begin{minipage}{0.92\linewidth}
+\textbf{Draft:} No thanks. \hfill \textbf{Goal:} Return alone.\\
+\textbf{Keep} $\rightarrow$ No card, even after repeated difficulty.\\
+\textbf{Think} $\rightarrow$ How do you want to get home?\\
+After two relevant struggles, add: A ride and romantic interest are separate questions.\\
+\textbf{Example} $\rightarrow$ No thanks, I'll make my own way home.\\
+\textbf{Undecided} $\rightarrow$ Offer choices without supplying text.
+\end{minipage}}
+\caption{Translated interaction trace. Only one path appears at a time. The extra distinction may itself steer the writer.}
+\Description{Four branches based on current choice. Prior difficulty changes only the thinking branch.}
+\end{figure}
+
+Condition A offers a complete reply on request. Coach B offers a question. Adaptive coach C offers both options and changes the depth of the question. A fourth condition provides independent writing throughout. Scripted practice cards isolate control from generation errors. The research panel separately replays frozen model outputs after completion. Free text never enters the model.
+
+In C, writers select a focus (expressing intent or reasoning about boundaries). The policy checks the two latest distinct other scenes for that focus. Two consecutive reports of being stuck add a distinction to consider before answering the question. Missing, excluded or conflicting evidence keeps the prompt short. A request to keep the draft takes priority even after repeated difficulty. These reports concern perceived difficulty. They do not establish skill. Eight practice scenes lead to four new scenes with help disabled. This demonstration sequence has no validated transfer score.
+\section{Technical Evaluation}
+\textbf{Model probe.} Twelve authored Chinese scenes include dating, friendship and relationship boundaries. Each has a fixed draft and goal. Two local Qwen2.5 Instruct models (0.5B and 1.5B, Q4\_K\_M, llama-cpp-python 0.3.16, CPU) generated one reply and one thinking question per scene using greedy decoding capped at 48 tokens. A separate prompt selected the highest next-token logit among four letters for keep, hint, example and uncertain. A pilot with redundant goal wording was excluded.
+
+Without a request there is no correct label. For an exploratory follow-up, each scene was paired with three explicit requests. For example, the hint request translates to \emph{Give me a direction, I want to write the specifics myself}. Each request type used one fixed string across scenes. A wording check substituted a second phrase per type. A separate encoding check kept the original phrases and action order but changed the assigned letters from ABCD to DCBA. Outputs were mapped back to actions before comparison. Counts describe repeated probes of the same scenes, not independent samples.
+
+\textbf{Policy probe.} Four choices were crossed with seven histories per scene: empty, ready twice, stuck twice, mixed, duplicate scene, excluded latest report and different focus. Each of the 336 inputs was replayed through all four policies, including forced calls outside the visible interface. Checks covered unsolicited examples, intervention after keep, and changes relative to C without history. A WebKit script exercised all four flows.
+\section{Results}
+\begin{table}[ht]
+\caption{Request matches out of 36 per condition. Flips compare decoded actions under relabeling with original actions, including changes between wrong answers.}
+\label{tab:match}
+\centering
+\begin{tabular}{lrrrr}
+\toprule
+Model & Original & Rephrased & Relabeled & Flips\\
+\midrule
+0.5B &31&33&12&26\\
+1.5B &24&36&4&36\\
+\bottomrule
+\end{tabular}
+\end{table}
+Without requests, both models chose only keep or hint. With the original requests, both matched all twelve hints. The larger model matched only two example requests and interpreted two keep requests as hints. The same model matched every rephrased request (Table~\ref{tab:match}). The apparent ranking depends on wording. Under reversed labels, four keep requests on the smaller model and one on the larger became active offers of a hint or example. A wrong choice of uncertain would also count as a mismatch but would have different consequences for control. A separate generation failure illustrates the stakes. Asked to decline publication of a shared photo, the smaller model produced \emph{Okay, post it then}. Asked for a thinking question about returning alone, the larger model asked how to express \emph{not} wanting to go home alone. A question can reverse a goal too.
+
+No policy displayed an example without an example request or supplied help after keep. In C, history changed 12 of 336 outputs, exactly the hint requests following two relevant struggles. These are specification checks. A static menu would pass the same safety checks. Only the extra thinking cue distinguishes the adaptive policy from that menu.
+\section{Discussion}
+Consider the first date again. When the writer wants to walk home alone, asking how to decline a ride may help. Asking how to avoid walking alone changes the decision. The distinction matters for evaluation: counting question marks would treat both as successful coaching. A future rubric should test whether the response preserves the stated choice, allows more than one social tone and avoids inventing commitments.
+
+A control can remove a classification step when writers know what help they want. It cannot ensure that a generated question preserves their goal. The prototype therefore keeps the goal visible and separates experimental generation from practice. Does asking for a choice impose more effort than it saves? Might elaboration narrow the writer's interpretation prematurely?
+\section{Limitations}
+The probes use two small related models, fixed Mandarin requests and synthetic situations. Relabeling does not isolate token bias from instruction following. Buttons provide privileged information and cannot be scored as a superior language model. The conditions differ in choices and information. There are no participant data, independent ratings or evidence of improved communication. A future approved study could compare identical menus with fixed versus history-dependent hints, assess unaided responses to new relationships after a delay, and score goal preservation separately from style.
+\section{Conclusion}
+A writer can ask for more help thinking without asking the system to speak for them. Zhiliao makes that distinction executable. Whether practicing under this constraint develops independent communication remains open.
+\begin{acks}
+OpenAI ChatGPT/Codex assisted substantially with literature retrieval, drafting and translation, synthetic scenarios, implementation, analysis and testing. Qwen generated experimental outputs. The student selected the problem, title and conditions. This internal draft awaits student verification of contributions, text, sources and results.
+\end{acks}
+\begin{thebibliography}{5}
+\bibitem{amershi} Shamsi Amershi et al. 2019. Guidelines for Human-AI Interaction. In CHI. \url{https://doi.org/10.1145/3290605.3300233}
+\bibitem{bhat} Advait Bhat, Marianne Aubin Le Quéré, Mor Naaman and Maurice Jakesch. 2026. Reactive Writers: How Co-Writing with AI Changes How We Engage with Ideas. In CHI. \url{https://doi.org/10.1145/3772318.3791529}
+\bibitem{doh} Hayeon Doh. 2026. PromptFlow: Supporting Novice Prompt Engineering Through Structured and Visual Scaffolding. In CHI Extended Abstracts. \url{https://doi.org/10.1145/3772363.3799168}
+\bibitem{faber} Tjitske J. E. Faber et al. 2024. Effects of adaptive scaffolding on performance, cognitive load and engagement in game-based learning: a randomized controlled trial. BMC Medical Education. \url{https://doi.org/10.1186/s12909-024-05698-3}
+\bibitem{lin} Inna Lin et al. 2024. IMBUE: Improving Interpersonal Effectiveness through Simulation and Just-in-time Feedback with Human-Language Model Interaction. In ACL. \url{https://doi.org/10.18653/v1/2024.acl-long.47}
+\end{thebibliography}
+\end{document}

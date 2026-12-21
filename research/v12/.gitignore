@@ -1,0 +1,7 @@
+paper/student.tex
+paper/*.pdf
+paper/*.log
+paper/*.aux
+paper/*.out
+paper/acmart.cls
+synthetic12*.json

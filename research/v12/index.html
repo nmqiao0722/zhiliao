@@ -1,0 +1,19 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'self';script-src 'self';connect-src 'none'">
+<title>智了 · 找到自己的话</title><link rel="stylesheet" href="client/style.css">
+<header><b>智了　/　找到自己的话</b><small>CHI SRC　·　V12　离线演示</small></header>
+<main><nav><select id="arm"><option value="C">C　自适应教练</option><option value="B">B　思路教练</option><option value="A">A　完整回复</option><option value="N">N　独立练习</option></select><button id="reset">按所选模式重新开始</button></nav>
+<small id="stage"></small><h1 id="title"></h1><p id="goal"></p>
+<section id="work"><blockquote id="first"></blockquote><textarea id="draft" placeholder="先写你想说的话。只用虚构文字。" autocomplete="off"></textarea>
+<div id="second" hidden><blockquote id="follow"></blockquote>
+<div id="controls"><label>想练什么 <select id="focus"><option value="intent">表达本意</option><option value="boundary">理解和界限</option></select></label>
+<div id="actions"><button id="keep">保留我的话</button> <button id="hint">给我思路</button> <button id="example">看一句示范</button> <button id="unknown">没想好</button></div><article id="help" hidden></article></div>
+<textarea id="final" placeholder="自己回应对方的补充，或保留原稿" autocomplete="off"></textarea>
+<div id="reflect"><input id="reason" placeholder="可选 · 你为什么这样回应？"><label>这轮感受 <select id="status"><option value="skip">不评价</option><option value="ready">能自己说清</option><option value="stuck">仍然卡住</option></select></label></div></div>
+<nav><button id="go" class="primary">看下一句</button><span id="info"></span></nav></section>
+<details><summary>研究台 · 查看路径和技术反例</summary>
+<pre id="trace"></pre><button id="undo">排除最近一次自评</button> <button id="save">导出无正文记录</button>
+<div id="raw" hidden><h2>模型回放</h2><p>只展示已冻结的合成输入。下方为本地模型原始输出，可能歪曲本意。示范卡与思路卡由研究脚本预写。</p>
+<select id="case"></select><select id="model"><option value="15">Qwen 1.5B</option><option value="05">Qwen 0.5B</option></select><pre id="replay"></pre></div></details>
+<p>无联网、无发送。每轮离开后清空正文。完成 12 轮后可回放模型反例。</p></main>
+<script src="client/core.js"></script><script src="client/data.js"></script><script src="client/ui.js"></script></html>
