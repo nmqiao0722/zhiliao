@@ -1,0 +1,16 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'">
+<title>智了 · 独立沟通实验室</title><link rel="stylesheet" href="style.css">
+<header>智了　/　独立沟通实验室<small>V10　虚构数据演示 · 无模型联网</small></header>
+<main><div class="row"><select id="arm"><option value="matched">D　按证据调序</option><option value="fixed">C　固定渐减</option><option value="full">B　完整示范</option><option value="alone">A　独立练习</option></select><button id="reset">清空重来</button></div>
+<p>切换条件会清空本轮。只输入虚构文本，切勿填写个人信息。</p>
+<small id="stage"></small><h1 id="title"></h1>
+<section id="work"><p id="goal"></p><blockquote id="msg"></blockquote><p id="prior"></p>
+<label id="prompt" for="draft"></label><textarea id="draft" rows="3" autocomplete="off"></textarea>
+<div id="coding"><label>模拟证据来源
+<select id="axis"><option value="level">仅等级</option><option value="I">情境判断</option><option value="E">目标与边界</option><option value="choice">主动选择，暂缓</option></select></label> <label>模拟研究员编码 · 首稿所需支持
+<select id="need"><option value="">证据不足或自主选择</option><option value="0">0 独立完成</option><option value="1">1 自检</option><option value="2">2 局部</option><option value="3">3 结构</option><option value="4">4 示范</option></select></label>
+<button id="challenge">质疑上一项编码</button><button id="ask">记录想求助</button></div>
+<article id="hint"></article><nav><button id="next" class="primary">下一步</button><small id="warn"></small></nav></section>
+<details><summary>研究面板 · 合成演练专用</summary><p id="summary"></p><pre id="plot"></pre><button id="save">导出匿名 JSON</button><pre id="trace"></pre></details></main>
+<script src="../scenarios/bank.js"></script><script src="../algorithms/policy.js"></script><script src="ui.js"></script></html>
