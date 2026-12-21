@@ -1,3 +1,5 @@
+当前入口为 [V9.0 测量与实验准备](v9/README.md)，仅完成合成工程核查，尚未批准真人研究。
+
 # 智了研究导航 · 2026-12-18
 
 **M1 优先验证 · 等待负责人审查** · [V8.0 报告](phase8.md) · [打开方式](experiments/m1/README.md) · [V7.0 理论与三项机制评审](phase7.md) · [文献计划](literature/README.md) · [路线图](ROADMAP.md) · [决策记录](RESEARCH_LOG.md)

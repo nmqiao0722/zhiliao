@@ -1,0 +1,14 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'self';style-src 'self';form-action 'none'">
+<title>智了 09 · 证据与纠正</title><link rel="stylesheet" href="style.css">
+<header>智了　研究室 09<button id="reset">清空本页</button></header>
+<main><small>合成演示　/　未获真人研究批准</small><h1>误判后，还能调回几次练习？</h1>
+<p>仅用虚构情境演示。开放文本不保存、不自动评分。下方分配只读取人工预设的合成标记。</p>
+<section><h2>独立任务</h2><select id="story"></select>
+<blockquote id="prompt"></blockquote><textarea id="draft" rows="3" cols="32" autocomplete="off" placeholder="只写虚构回应，不要粘贴聊天记录"></textarea>
+<p id="last"></p><button id="advance">进入下一步</button></section>
+<section><h2>核对四个故事的证据</h2><p>切换标签可纠正或暂缓。F 是事实错误，I 是意图推断错误，E 是补充背景后的表达困难。主动改变目标不计缺陷。</p><div id="marks"></div><hr>
+<label>本轮想练　<select id="goal"><option value="">跟随证据</option><option value="A">理解</option><option value="B">表达</option></select></label>
+<p id="why"></p><h2 id="plan"></h2><p id="card"></p><button id="use">模拟完成一次</button> <button id="again">重放误标案例</button>
+<pre id="trace"></pre></section></main>
+<script src="core.js"></script><script src="ui.js"></script></html>
