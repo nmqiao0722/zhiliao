@@ -1,0 +1,17 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css"><title>智了 · 双轮练习</title>
+<header><b>智了　/　沟通实验室</b><span>V11　离线合成演练</span></header>
+<main><nav><select id="arm"><option value="state">动态 · 状态估计</option><option value="fixed">固定 · 分段渐减</option><option value="agency">动态 · 优先自选</option></select><button id="reset">清空并按所选组开始</button></nav>
+<p id="state"></p><progress id="bar" max="24"></progress>
+<section id="work">
+<h1 id="who"></h1><p id="goal"></p><blockquote id="first"></blockquote>
+<textarea id="a" placeholder="你的首轮回应，只写虚构内容" maxlength="96"></textarea>
+<div id="second" hidden><blockquote id="msg"></blockquote><textarea id="b" placeholder="收到补充后，你会怎么回应？" maxlength="96"></textarea>
+<div id="train"><input id="n" placeholder="可补充理解、表达理由或疑问（仅合成）" maxlength="96">
+<label>意愿 <select id="choice"><option>未说明</option><option>保留</option><option>尝试</option></select></label>
+<label>帮助 <select id="wish"><option value="-1">交给策略</option><option value="0">不看</option><option value="1">自问</option><option value="2">提醒</option><option value="3">结构</option><option value="4">示范</option></select></label></div></div>
+<article id="result" hidden><strong id="why"></strong><p id="evidence"></p><p id="hint"></p><textarea id="revision" placeholder="可选：重写你的回答，仅在页面练习" maxlength="96"></textarea><select id="correct"><option value="?">排除本条</option><option value="C">主动选择</option><option value="D">符合本意</option><option value="A">理解有误</option><option value="B">表达受阻</option></select><button id="challenge">更正记录</button></article>
+<nav><button class="primary" id="go">查看对方补充</button><button id="example">填入虚构示例</button></nav></section>
+<p id="error"></p>
+<details><summary>研究者控制台 · 合成算法比较</summary><select id="world"></select><div id="chart"></div><button id="save">导出无正文记录</button><button id="compare">导出模拟结果</button><pre id="log"></pre></details>
+<p>仅供本机单人演示。不会发送消息。模型可能误读，分数只比较五个字母。关闭终端结束。</p></main><script src="/ui.js"></script></html>
