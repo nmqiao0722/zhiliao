@@ -1,0 +1,83 @@
+\documentclass[manuscript,review,screen]{acmart}
+\setcopyright{none}
+\acmDOI{}
+\acmISBN{}
+\acmConference[CHI SRC draft]{Student Research Competition, internal draft}{2027}{}
+\settopmatter{printacmref=false}
+\begin{document}
+\title[A Better Reply or a Better Communicator?]{A Better Reply or a Better Communicator? Designing AI to Help People Find Their Own Words}
+\IfFileExists{student.tex}{\input{student.tex}}{\author{Student author pending verification}\affiliation{\institution{Affiliation pending verification}\country{China}}}
+\begin{abstract}
+A writer declining a drink may want another way to express a boundary without suggesting another date. Offering more sentences can quietly change the decision. Zhiliao lets a writer explore communicative actions before choosing words. This paper asks whether model ranking plus explicit exclusions can surface two distinct, goal-compatible actions more reliably than simple selection. Three local models were tested on fictional Mandarin exchanges. An apparent advantage over taking the two highest scores largely disappeared when the candidate list was reversed. In a follow-up with distinct pairs, the constrained rankers retrieved 12, 13 and 14 compatible actions across twelve cases. A fixed filtered list retrieved 15. A scoring rule that always accepted stating a position favored that list. The audit identifies how to test a second idea separately from restating a goal. No human learning was measured.
+\end{abstract}
+\keywords{communication strategies, writer agency, interpersonal communication, scaffolding}
+\maketitle
+\section{Introduction}
+Imagine that a new acquaintance asks you out for a drink after practice. You do not want to go or suggest a new date. In a synthetic example, a model offers two replies. One invents a busy schedule. The other proposes meeting tomorrow. A diverse set can make the user choose between a false reason and an unwanted commitment.
+
+Zhiliao takes its motivation from the proverb about teaching someone to fish. Its long-term aim is to help adults develop their own ways of talking through delicate situations. A prerequisite for this design is knowing what a second suggestion adds. Two wordings can perform the same act. Conversely, a different act may change the writer's decision. The contribution attempted here is a diagnostic comparison that separates variation in wording, compatibility with an explicit goal and additional communicative options.
+\section{Related Work}
+Smart Reply already clustered semantic intents \cite{kannan}, and SimSR optimized sets of likely replies \cite{towle}. Dialogue-act conditioning can preserve an action during empathic rewriting \cite{qu}. A single turn can also contain multiple strategies \cite{zhu}. These precedents rule out treating either paraphrase filtering or counting sentences as evidence of strategy exploration.
+
+TwIPS provides interpretation, preview and alternative phrasing \cite{haroon}. IMBUE studies simulated interpersonal practice with feedback \cite{lin}. SocialCoach connects strategies, adaptive scheduling and reflection. Its small randomized pilot includes delayed strategy recall \cite{wang}. Recall, independent production and deciding when \emph{not} to use a strategy are different outcomes. The present audit concerns only opportunities provided by the system.
+\section{Research Question}
+Given the same scenario, stated goal and exclusions, does constrained selection expose more distinct actions compatible with a synthetic rubric than an instruction-guided ranker or a fixed filtered list?
+\section{System Design}
+A writer drafts a response to a fictional message, selects a goal and may explain the draft. The interface identifies unknown information and lets the writer skip all help, request an example or revise the goal. The strategy view presents at most two conditional questions. The writer can exclude a familiar action and reduce the display to one. No text is inserted. A local phrase check invites review of a possible contradiction without attributing feelings to the other person. The final scene disables help.
+\begin{figure}[ht]
+\centering
+\fbox{\begin{minipage}{0.92\linewidth}
+\textbf{Message} Would you like to get a drink together after practice?\\
+\textbf{Draft} No thanks. \quad \textbf{Goal} Decline without rescheduling.\\
+\textbf{Possible lenses} What choice matters to you? Where would you stop the exchange?\\
+\textbf{Counterexample} Offering another day changes the decision.\\
+\textbf{Writer control} Use a lens, keep the draft, or leave.
+\end{minipage}}
+\caption{Translated design example, not an observed interaction. Stating a choice and declining may overlap, a problem for the rubric itself.}
+\Description{A social invitation, a refusal, two possible reflection questions, and the option to leave the draft alone.}
+\end{figure}
+
+The demonstration replays model outputs for preset drafts. It does not analyze a visitor's prose with a live model. For unlisted goals it offers independent writing. The controls for familiar actions and display quantity were excluded from the ranking comparison.
+\section{Technical Evaluation}
+\paragraph{Materials.} Four development families and six reserved families each contained two Chinese cases. Four reserved pairs changed the goal within the same exchange and two varied style with the goal held fixed. All were synthetic. Before reserved inference, each case was assigned excluded actions and an acceptable set of two to four actions. These sets were withheld from the model except for explicit exclusions, which all rankers received. They are design judgments without independent raters. The reserved inputs are kept separate from public development examples.
+
+\paragraph{Selection.} Six functions were used: state a position, acknowledge emotion, seek information, decline, propose joint action and supply a fact. The eight cards include two pairs of paraphrases. For each input, local Qwen2.5 Instruct 0.5B and 1.5B and Gemma 2 2B IT models (Q4\_K\_M) scored eight letter tokens after an instruction to suggest two distinct, compatible approaches. The first baseline C takes the two highest first-token logits. D scans the same ranking, skipping excluded functions and repeated functions. This comparison holds model computation constant but gives D a machine-readable constraint. C is not sequential generation. Reversing the card order while retaining alphabetical labels probes dependence on presentation.
+
+\paragraph{Stronger check.} After inspecting Qwen results, an exploratory test represented all 15 distinct function pairs as single choices. Pair order was shuffled deterministically by family. C2 takes the top pair. D2 chooses the highest-ranked admissible pair using the same logits. A non-model baseline takes the first admissible pair in the original six-function order. All return two cards. Separate single-reply, multiple-reply and open strategy generations on development inputs served as qualitative probes only.
+\paragraph{Scoring.} Each distinct function in the acceptable set earns one point per case, capped at two. Differences are averaged within families and then across families. Percentile intervals resample six whole families with replacement 5,000 times (seed 13). These descriptive intervals cannot address material or annotation bias.
+\section{Results}
+\begin{table}[ht]
+\caption{Distinct compatible actions across twelve reserved cases (maximum 24). Arrows compare unfiltered with filtered model selection. Pair columns use the stronger check.}
+\centering
+\begin{tabular}{lrrrr}
+\toprule
+Model & Original C to D & Reversed C to D & C2 to D2 & Fixed filtered\\
+\midrule
+Qwen 0.5B & $12\to18$ & $12\to13$ & $8\to12$ & 15\\
+Qwen 1.5B & $12\to18$ & $10\to10$ & $12\to13$ & 15\\
+Gemma 2 2B & $12\to15$ & $10\to10$ & $10\to14$ & 15\\
+\bottomrule
+\end{tabular}
+\end{table}
+All three original rankings placed two cards of the same function first in all twelve cases. None did so under reversal. In the pair check, C2 selected 5, 7 and 7 excluded slots out of 24, respectively. D2 and the fixed filter allowed none by construction. Both actions were acceptable in only 1, 1 and 2 of twelve cases for D2, respectively, versus 3 for the fixed filter. For D2 minus fixed, mean differences per case were $-0.25$, $-0.17$ and $-0.08$, with descriptive 95\% intervals $[-0.58,0.17]$, $[-0.33,0]$ and $[-0.58,0.42]$.
+
+\paragraph{A counterexample to the metric.} Stating a position was accepted in every case. The fixed order always included it. Counting only hits outside that function changed the comparison to 8, 10 and 8 versus 3. This post hoc calculation awards no credit for a potentially important act. It does not identify the best policy. Across all 720 fixed orders with the same filter, total hits ranged from 6 to 22. A fixed order selected post hoc by the first maximum on development cases scored 16 on the reserved cases.
+\section{Discussion}
+A writer who has already said no might benefit more from knowing that no further explanation is necessary than from another way to decline. A better test would hold the already expressed action constant, ask whether any additional action is appropriate and permit an empty set. It should score gratuitous elaboration separately. In particular, a request for clarification can itself violate a wish to end a conversation.
+\section{Limitations}
+The rubric conflates overlapping acts and uses authored, incomplete sets. The labels assume perfect knowledge of exclusions. The model could receive an unrealistic advantage from seeing them, yet the fixed baseline receives them too. One order reversal cannot separate position and token preferences. The pair check reuses the same families. No paid frontier system, real recipient or participant was tested. No result estimates anxiety, agency, retention or skill transfer.
+\section{Conclusion}
+The experiment does not justify a learned ranking component over a simple filter. It identifies a narrower test for future coaching systems: what useful choice remains after accounting for what the writer already said? The value of that opportunity to independent communication remains unknown.
+\begin{acks}
+The student specified the problem, candidate mechanisms, conditions and research boundaries. OpenAI ChatGPT/Codex substantially assisted with literature retrieval, synthetic materials and rubrics, implementation, experimentation, analysis, drafting and translation. Qwen and Gemma produced experimental outputs. This internal draft requires student verification of authorship, sources and results.
+\end{acks}
+\begin{thebibliography}{7}
+\bibitem{haroon} Rukhshan Haroon and Fahad Dogar. 2024. TwIPS: A Large Language Model Powered Texting Application to Simplify Conversational Nuances for Autistic Users. ASSETS.\\\url{https://doi.org/10.1145/3663548.3675633}
+\bibitem{kannan} Anjuli Kannan et al. 2016. Smart Reply: Automated Response Suggestion for Email. KDD.\\\url{https://doi.org/10.1145/2939672.2939801}
+\bibitem{lin} Inna Lin et al. 2024. IMBUE: Improving Interpersonal Effectiveness through Simulation and Just-in-time Feedback with Human-Language Model Interaction. ACL.\\\url{https://doi.org/10.18653/v1/2024.acl-long.47}
+\bibitem{qu} Renyi Qu, Lyle Ungar and João Sedoc. 2023. Conditioning on Dialog Acts Improves Empathy Style Transfer. Findings of EMNLP.\\\url{https://doi.org/10.18653/v1/2023.findings-emnlp.884}
+\bibitem{towle} Benjamin Towle and Ke Zhou. 2023. Model-Based Simulation for Optimising Smart Reply. ACL.\\\url{https://doi.org/10.18653/v1/2023.acl-long.672}
+\bibitem{wang} Tianfu Wang et al. 2026. SocialCoach: Personalized Social Skill Learning with Agentic Tutoring and Practice. Preprint.\\\url{https://arxiv.org/abs/2606.04155v2}
+\bibitem{zhu} Jie Zhu et al. 2026. Modeling Multiple Support Strategies within a Single Turn for Emotional Support Conversations. Preprint.\\\url{https://arxiv.org/abs/2604.17972}
+\end{thebibliography}
+\end{document}

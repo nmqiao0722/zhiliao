@@ -1,0 +1,18 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'self';script-src 'self';connect-src 'none'">
+<title>智了 · 一句话，还有别的说法吗</title><link rel="stylesheet" href="style.css">
+<header><b>智了　/　找到自己的话</b><small>13　·　离线科研演示</small></header>
+<main><nav><select id="method" aria-label="对照"><option>D　约束后选思路</option><option>C　模型排序</option><option>E　固定清单</option><option>A　一条回复</option><option>B　多条回复</option><option>open　普通提示自由生成</option></select><select id="model" aria-label="模型"></select><button id="reset">重新开始</button><button id="quit">提前结束</button></nav>
+<p>只用虚构内容。练习采用预写情境、本地模型冻结输出和规则。输入不上传，不发送。切换模式会重置。</p>
+<section id="task"><small id="progress"></small><h1 id="who"></h1><blockquote id="msg"></blockquote>
+<label>你会怎么回<textarea id="draft" placeholder="先用自己的话写" autocomplete="off"></textarea></label>
+<div id="goalbox" hidden><label>选择本轮沟通目标<select id="goal"></select></label>
+<label>你暂时不想表达什么？可留空<input id="avoid" autocomplete="off"></label>
+<label>你为什么这样回？可跳过<input id="why" autocomplete="off"></label>
+<p id="facts"></p></div>
+<div id="support" hidden><label id="knownBox">我已考虑过的思路（只在 D 演示时过滤）<select id="known"><option value="">暂无</option><option value="A">讲明立场</option><option value="B">回应感受</option><option value="C">询问</option><option value="D">拒绝</option><option value="E">提议</option><option value="F">补充事实</option></select></label><label id="limitBox">想看几条<select id="limit"><option value="2">两条</option><option value="1">一条</option></select></label><small id="label"></small><div id="outputs"></div>
+<button id="skip">全都不用，隐藏提示</button> <button id="example">另看示范</button> <button id="edit">改目标</button>
+<p id="selection"></p><label>重新组织，保留原话也可以<textarea id="revision" autocomplete="off"></textarea></label>
+<article id="reflect" hidden></article></div>
+<p id="info" role="status"></p><button id="go" class="primary">下一步</button></section>
+<p id="done"></p></main><script src="data.js"></script><script src="ui.js"></script></html>

@@ -1,0 +1,6 @@
+private/
+*.gguf
+__pycache__/
+paper/student.tex
+paper/*.pdf
+paper/acmart.cls

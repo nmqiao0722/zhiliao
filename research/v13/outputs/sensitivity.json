@@ -1,0 +1,92 @@
+{
+ "dev_best_order": [
+  0,
+  3,
+  4,
+  2,
+  5,
+  6
+ ],
+ "dev_max": 15,
+ "tied": 56,
+ "locked_order_on_test": 16,
+ "posthoc_order_histogram": {
+  "6": 12,
+  "7": 20,
+  "9": 108,
+  "10": 48,
+  "11": 68,
+  "12": 44,
+  "13": 76,
+  "14": 28,
+  "15": 96,
+  "16": 36,
+  "17": 36,
+  "18": 76,
+  "19": 60,
+  "22": 12
+ },
+ "test_rubric_sizes": {
+  "2": 6,
+  "3": 5,
+  "4": 1
+ },
+ "dev_membership": {
+  "A": 8,
+  "B": 3,
+  "C": 4,
+  "D": 3,
+  "E": 3,
+  "F": 5
+ },
+ "test_membership": {
+  "A": 12,
+  "B": 3,
+  "C": 3,
+  "D": 3,
+  "E": 3,
+  "F": 7
+ },
+ "05": {
+  "C2": {
+   "nonA": 4,
+   "pair_changes": 2
+  },
+  "D2": {
+   "nonA": 8,
+   "pair_changes": 4
+  },
+  "simple": {
+   "nonA": 3,
+   "pair_changes": 0
+  }
+ },
+ "15": {
+  "C2": {
+   "nonA": 10,
+   "pair_changes": 4
+  },
+  "D2": {
+   "nonA": 10,
+   "pair_changes": 3
+  },
+  "simple": {
+   "nonA": 3,
+   "pair_changes": 0
+  }
+ },
+ "g2": {
+  "C2": {
+   "nonA": 6,
+   "pair_changes": 1
+  },
+  "D2": {
+   "nonA": 8,
+   "pair_changes": 3
+  },
+  "simple": {
+   "nonA": 3,
+   "pair_changes": 0
+  }
+ }
+}
